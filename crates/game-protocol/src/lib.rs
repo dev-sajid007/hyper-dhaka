@@ -12,6 +12,7 @@ mod config;
 mod map;
 mod messages;
 mod validate;
+mod vehicle;
 
 pub use codec::{decode_client, decode_server, encode_client, encode_server, DecodeError, EncodeError};
 pub use config::{MovementConfig, Obstacle, PublicConfig, WorldConfig};
@@ -21,6 +22,7 @@ pub use map::{
 };
 pub use messages::*;
 pub use validate::InputError;
+pub use vehicle::{VehicleInfo, VehicleModel, VehicleSpawn, VehicleSpec};
 
 /// Protocol version spoken by this build. Bumped on any incompatible change.
 ///
@@ -28,7 +30,9 @@ pub use validate::InputError;
 /// character's facing, which the server turns towards the movement direction.
 /// v3 (M03): worlds may reference a streamed chunk map (`WorldConfig.map`)
 /// whose prism colliders take part in movement.
-pub const PROTOCOL_VERSION: u16 = 3;
+/// v4 (M06): vehicles (`EntityKind::Vehicle`, `EntityState.vehicle`/`seat`,
+/// `input.interact`, `PublicConfig.vehicles`).
+pub const PROTOCOL_VERSION: u16 = 4;
 
 /// Maximum accepted size of a single client→server message, in bytes.
 pub const MAX_CLIENT_MESSAGE_BYTES: usize = 4096;

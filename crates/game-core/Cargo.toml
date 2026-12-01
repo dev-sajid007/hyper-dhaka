@@ -9,6 +9,7 @@ publish.workspace = true
 game-protocol.workspace = true
 game-physics.workspace = true
 game-player.workspace = true
+game-vehicle.workspace = true
 bevy_ecs.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true

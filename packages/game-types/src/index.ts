@@ -26,3 +26,7 @@ export type { Snapshot } from "./generated/Snapshot";
 export type { Vec3 } from "./generated/Vec3";
 export type { Welcome } from "./generated/Welcome";
 export type { WorldConfig } from "./generated/WorldConfig";
+export type { VehicleInfo } from "./generated/VehicleInfo";
+export type { VehicleModel } from "./generated/VehicleModel";
+export type { VehicleSpawn } from "./generated/VehicleSpawn";
+export type { VehicleSpec } from "./generated/VehicleSpec";

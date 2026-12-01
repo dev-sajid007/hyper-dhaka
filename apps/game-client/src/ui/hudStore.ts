@@ -22,6 +22,9 @@ export interface HudState {
   preset: PresetName | null;
   /** Fraction of native resolution being rendered. */
   renderScale: number;
+  /** Context action shown at the bottom of the screen (e.g. "E — Drive car"). */
+  prompt: string | null;
+  speedKmh: number | null;
 }
 
 export class HudStore {
@@ -43,6 +46,8 @@ export class HudStore {
     mapName: null,
     preset: null,
     renderScale: 1,
+    prompt: null,
+    speedKmh: null,
   };
   private presetListener: ((p: PresetName) => void) | null = null;
 

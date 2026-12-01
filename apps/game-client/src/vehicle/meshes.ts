@@ -1,0 +1,161 @@
+// Procedural vehicle meshes: a compact car and a CNG auto-rickshaw. Local
+// space: ground at y = 0, facing −Z, +X to the right. Wheels spin with speed
+// and the front wheel(s) steer.
+import {
+  Color3,
+  MeshBuilder,
+  PBRMaterial,
+  Quaternion,
+  TransformNode,
+  type AbstractMesh,
+  type Mesh,
+  type Scene,
+} from "@babylonjs/core";
+import type { VehicleModel, VehicleSpec } from "@hyper-dhaka/game-types";
+
+export interface CasterSink {
+  addCaster(mesh: AbstractMesh): void;
+}
+
+const CAR_COLOURS: [number, number, number][] = [
+  [0.86, 0.86, 0.88], // white
+  [0.55, 0.56, 0.6], // silver
+  [0.12, 0.13, 0.15], // black
+  [0.62, 0.1, 0.1], // red
+  [0.13, 0.25, 0.48], // blue
+];
+const CNG_GREEN: [number, number, number] = [0.1, 0.48, 0.25];
+
+interface Wheel {
+  spin: TransformNode;
+  steer: TransformNode | null;
+  radius: number;
+}
+
+export class VehicleMesh {
+  readonly root: TransformNode;
+  private readonly wheels: Wheel[] = [];
+  private readonly meshes: Mesh[] = [];
+  private spinAngle = 0;
+
+  constructor(
+    scene: Scene,
+    shadows: CasterSink,
+    readonly id: number,
+    readonly spec: VehicleSpec,
+  ) {
+    this.root = new TransformNode(`vehicle-${id}`, scene);
+    this.root.rotationQuaternion = Quaternion.Identity();
+    const pbr = (name: string, c: [number, number, number], roughness: number, metallic = 0) => {
+      const m = new PBRMaterial(`vehicle-${id}-${name}`, scene);
+      m.albedoColor = Color3.FromArray(c);
+      m.roughness = roughness;
+      m.metallic = metallic;
+      return m;
+    };
+    const box = (name: string, w: number, h: number, d: number, x: number, y: number, z: number, mat: PBRMaterial, parent = this.root) => {
+      const m = MeshBuilder.CreateBox(`vehicle-${id}-${name}`, { width: w, height: h, depth: d }, scene);
+      m.position.set(x, y, z);
+      m.parent = parent;
+      m.material = mat;
+      this.meshes.push(m);
+      return m;
+    };
+    const glass = pbr("glass", [0.08, 0.1, 0.12], 0.08, 0.1);
+    const tyre = pbr("tyre", [0.04, 0.04, 0.045], 0.8);
+    const rim = pbr("rim", [0.7, 0.7, 0.72], 0.35, 0.8);
+    const lamp = pbr("lamp", [0.95, 0.92, 0.8], 0.2);
+    const tail = pbr("tail", [0.7, 0.05, 0.04], 0.3);
+    const dark = pbr("trim", [0.08, 0.08, 0.09], 0.6);
+
+    const wheel = (x: number, z: number, r: number, width: number, steers: boolean) => {
+      const steerNode = new TransformNode(`vehicle-${id}-steer`, scene);
+      steerNode.parent = this.root;
+      steerNode.position.set(x, r, z);
+      const spin = new TransformNode(`vehicle-${id}-spin`, scene);
+      spin.parent = steerNode;
+      const t = MeshBuilder.CreateCylinder(`vehicle-${id}-tyre`, { diameter: 2 * r, height: width, tessellation: 18 }, scene);
+      t.rotation.z = Math.PI / 2;
+      t.parent = spin;
+      t.material = tyre;
+      const hub = MeshBuilder.CreateCylinder(`vehicle-${id}-hub`, { diameter: r * 1.1, height: width + 0.02, tessellation: 10 }, scene);
+      hub.rotation.z = Math.PI / 2;
+      hub.parent = spin;
+      hub.material = rim;
+      this.meshes.push(t, hub);
+      this.wheels.push({ spin, steer: steers ? steerNode : null, radius: r });
+    };
+
+    const L = spec.length;
+    const W = spec.width;
+    if (spec.model === "car") {
+      const paint = pbr("paint", CAR_COLOURS[id % CAR_COLOURS.length]!, 0.3, 0.4);
+      const r = 0.31;
+      box("body", W, 0.62, L, 0, 0.3 + 0.31, 0, paint);
+      box("hood", W * 0.98, 0.12, L * 0.28, 0, 0.98, -L * 0.33, paint);
+      // Glasshouse: glass shell with a painted roof.
+      box("cabin", W * 0.86, 0.5, L * 0.5, 0, 1.17, L * 0.04, glass);
+      box("roof", W * 0.84, 0.06, L * 0.42, 0, 1.45, L * 0.05, paint);
+      box("bumper-f", W * 1.0, 0.18, 0.12, 0, 0.4, -L / 2 + 0.02, dark);
+      box("bumper-r", W * 1.0, 0.18, 0.12, 0, 0.4, L / 2 - 0.02, dark);
+      for (const s of [-1, 1]) {
+        box(`head${s}`, 0.34, 0.12, 0.05, s * (W / 2 - 0.25), 0.74, -L / 2 + 0.01, lamp);
+        box(`tail${s}`, 0.3, 0.12, 0.05, s * (W / 2 - 0.22), 0.76, L / 2 - 0.01, tail);
+        box(`mirror${s}`, 0.12, 0.08, 0.14, s * (W / 2 + 0.05), 1.05, -L * 0.12, paint);
+      }
+      const ax = W / 2 - 0.12;
+      const az = spec.wheelbase / 2;
+      for (const s of [-1, 1]) {
+        wheel(s * ax, -az, r, 0.2, true);
+        wheel(s * ax, az, r, 0.2, false);
+      }
+    } else {
+      const body = pbr("paint", CNG_GREEN, 0.35, 0.2);
+      const canopy = pbr("canopy", [0.06, 0.06, 0.06], 0.85);
+      const grille = pbr("grille", [0.15, 0.15, 0.16], 0.5, 0.6);
+      const r = 0.24;
+      // Tapered nose, passenger tub, black canvas canopy, steel grille doors.
+      box("tub", W, 0.55, L * 0.62, 0, 0.62, L * 0.12, body);
+      box("nose", W * 0.55, 0.75, L * 0.32, 0, 0.72, -L * 0.32, body);
+      box("dash", W * 0.9, 0.08, 0.5, 0, 1.0, -L * 0.18, body);
+      box("canopy", W * 1.02, 0.08, L * 0.86, 0, 1.72, L * 0.02, canopy);
+      box("canopy-back", W * 1.02, 0.78, 0.06, 0, 1.32, L * 0.44, canopy);
+      box("screen", W * 0.9, 0.62, 0.04, 0, 1.36, -L * 0.3, glass);
+      for (const s of [-1, 1]) {
+        box(`pillar${s}`, 0.05, 0.75, 0.05, s * (W / 2 - 0.03), 1.33, -L * 0.3, canopy);
+        box(`door${s}`, 0.04, 0.6, L * 0.4, s * (W / 2 + 0.01), 1.2, L * 0.15, grille);
+        box(`side${s}`, 0.06, 0.78, L * 0.55, s * (W / 2 + 0.005), 1.32, L * 0.14, canopy).scaling.y = 0.15;
+      }
+      box("head", 0.22, 0.14, 0.05, 0, 0.92, -L / 2 + 0.01, lamp);
+      for (const s of [-1, 1]) box(`tail${s}`, 0.14, 0.1, 0.05, s * (W / 2 - 0.12), 0.68, L / 2 - 0.08, tail);
+      wheel(0, -spec.wheelbase / 2 - 0.15, r, 0.14, true);
+      for (const s of [-1, 1]) wheel(s * (W / 2 - 0.08), spec.wheelbase / 2 - 0.15, r, 0.16, false);
+    }
+    for (const m of this.meshes) {
+      m.isPickable = false;
+      m.receiveShadows = true;
+      shadows.addCaster(m);
+    }
+  }
+
+  /** Pose and animate: wheels roll with `speed` and the front steers by `steer`. */
+  update(x: number, z: number, yaw: number, steer: number, speed: number, dt: number): void {
+    this.root.position.set(x, 0, z);
+    Quaternion.RotationYawPitchRollToRef(yaw, 0, 0, this.root.rotationQuaternion!);
+    const r = this.wheels[0]?.radius ?? 0.3;
+    // Rolling forward (−Z) spins the wheel about +X by a negative angle.
+    this.spinAngle = (this.spinAngle - (speed * dt) / r) % (Math.PI * 2);
+    for (const w of this.wheels) {
+      w.spin.rotation.x = this.spinAngle;
+      if (w.steer) w.steer.rotation.y = steer;
+    }
+  }
+
+  dispose(): void {
+    this.root.dispose(false, true);
+  }
+}
+
+export function modelLabel(model: VehicleModel): string {
+  return model === "car" ? "car" : "CNG";
+}

@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::Vec3;
+use crate::{Vec3, VehicleSpawn};
 
 /// Format version of `manifest.json` and chunk collision files.
 ///
@@ -95,6 +95,9 @@ pub struct MapManifest {
     /// The playable district is `[-halfExtent, halfExtent]` on X and Z.
     pub half_extent: f32,
     pub spawn_points: Vec<Vec3>,
+    /// Parked vehicles (optional; older manifests have none).
+    #[serde(default)]
+    pub vehicles: Vec<VehicleSpawn>,
     pub chunks: Vec<ChunkEntry>,
 }
 

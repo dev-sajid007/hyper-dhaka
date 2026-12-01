@@ -29,6 +29,11 @@ describe("server fixtures decode into generated types", () => {
     expect(e.position).toEqual({ x: 1.5, y: 0, z: -2.25 });
     expect(e.rotation.w).toBeCloseTo(1);
     expect(e.velocity.z).toBeCloseTo(4);
+    expect(e.vehicle).toBeNull();
+    const v = m.entities[1]!;
+    expect(v.kind).toBe("vehicle");
+    expect(v.vehicle).toMatchObject({ model: "cng", driver: 5 });
+    expect(v.vehicle!.speed).toBeCloseTo(3);
   });
 
   it("error and pong", () => {
@@ -38,7 +43,16 @@ describe("server fixtures decode into generated types", () => {
 });
 
 describe("client encoding", () => {
-  const input: ClientMessage = { type: "input", seq: 42, moveX: -1, moveZ: 0.5, yaw: 1.25, jump: true, sprint: false };
+  const input: ClientMessage = {
+    type: "input",
+    seq: 42,
+    moveX: -1,
+    moveZ: 0.5,
+    yaw: 1.25,
+    jump: true,
+    sprint: false,
+    interact: true,
+  };
   const hello: ClientMessage = { type: "hello", version: PROTOCOL_VERSION };
 
   it("Rust client fixtures decode to the same values", () => {

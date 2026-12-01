@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use game_protocol::{Prism, Vec3};
+use game_protocol::{Prism, Vec3, VehicleModel, VehicleSpawn};
 use game_world::geometry::{
     centroid, closest_on_segment, convex_hull, cross, dist, distance_to_boundary, ensure_ccw, is_simple,
     point_in_polygon, signed_area, simplify, P2,
@@ -80,6 +80,7 @@ pub struct District {
     pub mesh: MeshSet,
     pub prisms: Vec<Prism>,
     pub spawns: Vec<Vec3>,
+    pub vehicles: Vec<VehicleSpawn>,
     pub stats: Stats,
 }
 
@@ -344,7 +345,8 @@ pub fn generate(osm: &OsmData, spec: &Spec) -> Result<District, GenError> {
         }
     }
     let spawns = spawn_points(&g, &roads, &obstacle_grid, &islands)?;
-    Ok(District { frame: g.frame, mesh: g.mesh, prisms: g.prisms, spawns, stats: g.stats })
+    let vehicles = parking_spots(&roads, &obstacle_grid, &islands, &junctions, &spawns);
+    Ok(District { frame: g.frame, mesh: g.mesh, prisms: g.prisms, spawns, vehicles, stats: g.stats })
 }
 
 fn collect_roads(g: &mut Generator) -> Vec<Road> {
@@ -1025,6 +1027,67 @@ fn metro(g: &mut Generator, road_grid: &SegGrid) {
         }
     }
     g.stats.pillars = pillars.len();
+}
+
+/// Parked vehicles at the curb of primary/secondary roads near the player
+/// spawns: aligned with the road, clear of buildings, pillars, islands,
+/// junctions, spawns and each other. Alternates car and CNG.
+fn parking_spots(
+    roads: &[Road],
+    obstacles: &PolyGrid,
+    islands: &[Vec<P2>],
+    junctions: &[P2],
+    spawns: &[Vec3],
+) -> Vec<VehicleSpawn> {
+    const WANT: usize = 6;
+    let spawn_pts: Vec<P2> = spawns.iter().map(|s| [f64::from(s.x), f64::from(s.z)]).collect();
+    let mut cands: Vec<(f64, P2, f64)> = Vec::new();
+    for r in roads.iter().filter(|r| r.class <= RoadClass::Secondary && !r.roundabout && !r.elevated) {
+        for s in subdivide(&r.pts, 6.0).windows(2) {
+            let (a, b) = (s[0], s[1]);
+            let len = dist(a, b);
+            if len < 1e-3 {
+                continue;
+            }
+            let d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+            let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+            // Kerb side: right-hand side of travel (Bangladesh drives on the left,
+            // but either side is a plausible parking spot; use both directions).
+            for side in [-1.0, 1.0] {
+                let off = (r.width / 2.0 - 1.3).max(0.0);
+                let p = [mid[0] - d[1] * off * side, mid[1] + d[0] * off * side];
+                let near_spawn = spawn_pts.iter().map(|q| dist(*q, p)).fold(f64::INFINITY, f64::min);
+                let clear = obstacles.distance(p) > 3.0
+                    && islands.iter().all(|i| !point_in_polygon(p, i) && distance_to_boundary(p, i) > 3.0)
+                    && junctions.iter().all(|j| dist(*j, p) > 14.0)
+                    && near_spawn > 6.0;
+                if clear && near_spawn < 120.0 {
+                    // Facing along the road (−Z is yaw 0).
+                    let yaw = (-d[0] * side).atan2(-d[1] * side);
+                    cands.push((near_spawn, p, yaw));
+                }
+            }
+        }
+    }
+    cands.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1[0].total_cmp(&b.1[0])).then(a.1[1].total_cmp(&b.1[1])));
+    let mut out: Vec<(P2, f64)> = Vec::new();
+    for (_, p, yaw) in cands {
+        if out.iter().all(|(q, _)| dist(*q, p) > 12.0) {
+            out.push((p, yaw));
+        }
+        if out.len() == WANT {
+            break;
+        }
+    }
+    let r = |v: f64| ((v * 100.0).round() / 100.0) as f32;
+    out.into_iter()
+        .enumerate()
+        .map(|(i, (p, yaw))| VehicleSpawn {
+            model: if i % 2 == 0 { VehicleModel::Car } else { VehicleModel::Cng },
+            position: Vec3::new(r(p[0]), 0.0, r(p[1])),
+            yaw: r(yaw),
+        })
+        .collect()
 }
 
 fn spawn_points(

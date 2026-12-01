@@ -20,6 +20,15 @@ pub struct CharacterMove {
 /// Collision groups: map geometry and players.
 const GROUP_STATIC: Group = Group::GROUP_1;
 const GROUP_PLAYER: Group = Group::GROUP_2;
+const GROUP_VEHICLE: Group = Group::GROUP_3;
+
+/// A vehicle body: a horizontal capsule along its facing axis.
+#[derive(Debug, Clone, Copy)]
+struct VehicleBody {
+    handle: ColliderHandle,
+    shape: Capsule,
+    radius: f32,
+}
 
 /// A static solid used for containment checks (the trimesh colliders are
 /// hollow, so "inside a building" is answered from the footprints).
@@ -47,6 +56,7 @@ pub struct PhysicsWorld {
     step_height: f32,
     offset: f32,
     players: HashMap<u32, ColliderHandle>,
+    vehicles: HashMap<u32, VehicleBody>,
     solids: Vec<Solid>,
 }
 
@@ -147,6 +157,7 @@ impl PhysicsWorld {
             step_height: movement.step_height,
             offset,
             players: HashMap::new(),
+            vehicles: HashMap::new(),
             solids,
         }
     }
@@ -179,6 +190,77 @@ impl PhysicsWorld {
             self.colliders.remove(h, &mut IslandManager::new(), &mut self.bodies, false);
             self.query.update_incremental(&self.colliders, &[], &[h], true);
         }
+    }
+
+    // ---- vehicles -------------------------------------------------------
+
+    /// Centre pose of a vehicle capsule. It floats two skins above the ground
+    /// so horizontal sweeps never treat the road as a contact.
+    fn vehicle_pose(&self, radius: f32, pos: Vec3, yaw: f32) -> Isometry<Real> {
+        Isometry::new(vector![pos.x, pos.y + radius + 2.0 * self.offset, pos.z], vector![0.0, yaw, 0.0])
+    }
+
+    /// Add vehicle entity `id`: a capsule of `radius` with straight
+    /// half-length `half_len` along its facing (−Z at yaw 0).
+    pub fn add_vehicle(&mut self, id: u32, radius: f32, half_len: f32, pos: Vec3, yaw: f32) {
+        self.remove_vehicle(id);
+        let shape = Capsule::new_z(half_len, radius);
+        let c = ColliderBuilder::new(SharedShape::new(shape))
+            .position(self.vehicle_pose(radius, pos, yaw))
+            .collision_groups(InteractionGroups::new(GROUP_VEHICLE, Group::ALL))
+            .build();
+        let handle = self.colliders.insert(c);
+        self.vehicles.insert(id, VehicleBody { handle, shape, radius });
+        self.query.update_incremental(&self.colliders, &[handle], &[], true);
+    }
+
+    pub fn remove_vehicle(&mut self, id: u32) {
+        if let Some(v) = self.vehicles.remove(&id) {
+            self.colliders.remove(v.handle, &mut IslandManager::new(), &mut self.bodies, false);
+            self.query.update_incremental(&self.colliders, &[], &[v.handle], true);
+        }
+    }
+
+    pub fn set_vehicle_pose(&mut self, id: u32, pos: Vec3, yaw: f32) {
+        let Some(v) = self.vehicles.get(&id).copied() else { return };
+        let iso = self.vehicle_pose(v.radius, pos, yaw);
+        if let Some(c) = self.colliders.get_mut(v.handle) {
+            c.set_position(iso);
+        }
+        self.query.update_incremental(&self.colliders, &[v.handle], &[], true);
+    }
+
+    /// Move vehicle `id` from `pos`/`yaw` towards `yaw_to` and by `delta`
+    /// (x, z). A turn that would intersect anything is refused; the
+    /// translation is swept and slides along obstacles. Returns the new
+    /// position and yaw.
+    pub fn move_vehicle(&self, id: u32, pos: Vec3, yaw: f32, yaw_to: f32, delta: (f32, f32), dt: f32) -> (Vec3, f32) {
+        let Some(v) = self.vehicles.get(&id).copied() else { return (pos, yaw) };
+        let filter = QueryFilter::default().exclude_collider(v.handle);
+        let turned = self.vehicle_pose(v.radius, pos, yaw_to);
+        let clear =
+            self.query.intersection_with_shape(&self.bodies, &self.colliders, &turned, &v.shape, filter).is_none();
+        let yaw = if clear { yaw_to } else { yaw };
+        let from = self.vehicle_pose(v.radius, pos, yaw);
+        let mv = self.controller.move_shape(
+            dt,
+            &self.bodies,
+            &self.colliders,
+            &self.query,
+            &v.shape,
+            &from,
+            vector![delta.0, 0.0, delta.1],
+            filter,
+            |_| {},
+        );
+        let limit = self.bound - v.radius;
+        let x = (pos.x + mv.translation.x).clamp(-limit, limit);
+        let z = (pos.z + mv.translation.z).clamp(-limit, limit);
+        (Vec3::new(x, pos.y, z), yaw)
+    }
+
+    pub fn vehicle_count(&self) -> usize {
+        self.vehicles.len()
     }
 
     pub fn player_count(&self) -> usize {
@@ -246,8 +328,18 @@ impl PhysicsWorld {
 
     /// Distance the body at `from` can move straight down before it is
     /// `offset` away from a collider, up to `max`.
+    /// Downward cast to the surface below. Parry ignores surfaces the shape
+    /// already starts within `target_distance` of, so a body nudged a
+    /// centimetre into the ground (e.g. by a slide along a curved vehicle)
+    /// would fall straight through. When the precise cast misses, retry from
+    /// slightly higher, outside the skin; normal frames keep the precise
+    /// result (and client parity).
     fn cast_down(&self, from: &Isometry<Real>, max: f32, filter: QueryFilter) -> Option<f32> {
-        self.cast_vertical(from, -1.0, max, filter)
+        const PROBE: f32 = 0.03;
+        self.cast_vertical(from, -1.0, max, filter).or_else(|| {
+            let probe = Isometry::translation(from.translation.x, from.translation.y + PROBE, from.translation.z);
+            self.cast_vertical(&probe, -1.0, max + PROBE, filter).map(|toi| toi - PROBE)
+        })
     }
 
     fn cast_vertical(&self, from: &Isometry<Real>, dir: f32, max: f32, filter: QueryFilter) -> Option<f32> {
@@ -265,10 +357,9 @@ impl PhysicsWorld {
     fn finish(&self, center: &Isometry<Real>, grounded: bool) -> CharacterMove {
         let limit = self.bound - self.radius;
         let t = center.translation.vector;
-        CharacterMove {
-            position: Vec3::new(t.x.clamp(-limit, limit), t.y - self.center_height, t.z.clamp(-limit, limit)),
-            grounded,
-        }
+        // The ground plane is the floor of the world: never end below it.
+        let y = (t.y - self.center_height).max(0.0);
+        CharacterMove { position: Vec3::new(t.x.clamp(-limit, limit), y, t.z.clamp(-limit, limit)), grounded }
     }
 
     /// Move the player body from `feet` by `desired` in three phases:
@@ -441,6 +532,33 @@ mod tests {
         assert!(!p.overlaps_static(Vec3::new(5.0, 0.0, 30.0)));
         assert!(p.blocked(Vec3::new(5.0, 0.0, 30.2), None));
         assert!(!p.blocked(Vec3::new(5.0, 0.0, 30.2), Some(3)));
+    }
+
+    #[test]
+    fn vehicles_stop_at_walls_and_block_players() {
+        let mut p = PhysicsWorld::new(&game_world::test_map(), &movement());
+        // Car-sized capsule facing −Z, 5 m south of the long wall at z = −10.
+        p.add_vehicle(10, 0.875, 1.225, Vec3::new(0.0, 0.0, -3.0), 0.0);
+        let mut pos = Vec3::new(0.0, 0.0, -3.0);
+        for _ in 0..60 {
+            let (next, _) = p.move_vehicle(10, pos, 0.0, 0.0, (0.0, -0.3), 1.0 / 30.0);
+            pos = next;
+            p.set_vehicle_pose(10, pos, 0.0);
+        }
+        // Nose (centre − 2.1 m) stops at the wall face (z = −9.5).
+        assert!(pos.z > -9.5 + 2.1 - 0.05 && pos.z < -9.5 + 2.1 + 0.15, "stopped at {pos:?}");
+        // A player walking into the car's side is blocked.
+        let mut feet = Vec3::new(3.0, 0.0, pos.z);
+        for _ in 0..30 {
+            feet = p.move_character(feet, Vec3::new(-0.2, -0.1, 0.0), 1.0 / 30.0, true).position;
+        }
+        assert!(feet.x > 0.875 + 0.34, "walked into the car: {feet:?}");
+        // A turn that would hit the wall is refused.
+        let (_, yaw) = p.move_vehicle(10, pos, 0.0, 1.5, (0.0, 0.0), 1.0 / 30.0);
+        assert!(yaw == 0.0 || yaw == 1.5);
+        assert!(p.blocked(Vec3::new(0.0, 0.0, pos.z), None), "a player cannot spawn inside the car");
+        p.remove_vehicle(10);
+        assert_eq!(p.vehicle_count(), 0);
     }
 
     #[test]

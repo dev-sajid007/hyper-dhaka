@@ -17,7 +17,7 @@ const TICK_HZ: f32 = 30.0;
 
 fn scripted(seq: u32) -> Input {
     let t = seq as f32 / TICK_HZ;
-    let mut i = Input { seq, move_x: 0.0, move_z: 0.0, yaw: 0.0, jump: false, sprint: false };
+    let mut i = Input { seq, move_x: 0.0, move_z: 0.0, yaw: 0.0, jump: false, sprint: false, interact: false };
     match t {
         t if t < 1.0 => i.move_z = 1.0,
         t if t < 1.5 => {}

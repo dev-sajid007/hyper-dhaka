@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{MapRef, Prism, Vec3};
+use crate::{MapRef, Prism, Vec3, VehicleSpawn, VehicleSpec};
 
 /// Axis-aligned static box.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -31,6 +31,10 @@ pub struct WorldConfig {
     #[serde(skip)]
     #[ts(skip)]
     pub prisms: Vec<Prism>,
+    /// Parked vehicles placed at start (server-side; clients see vehicles in snapshots).
+    #[serde(skip)]
+    #[ts(skip)]
+    pub vehicles: Vec<VehicleSpawn>,
 }
 
 /// Movement rules shared by the server simulation and client prediction.
@@ -82,5 +86,7 @@ pub struct PublicConfig {
     pub max_input_rate: u16,
     pub max_message_bytes: u32,
     pub movement: MovementConfig,
+    /// Handling specs for every vehicle model in the world.
+    pub vehicles: Vec<VehicleSpec>,
     pub world: WorldConfig,
 }

@@ -126,6 +126,7 @@ pub fn export(district: &District, spec: &Spec, source: &SourceInfo, out: &Path)
         chunk_size: spec.chunk_size as f32,
         half_extent: h as f32,
         spawn_points: district.spawns.clone(),
+        vehicles: district.vehicles.clone(),
         chunks: entries,
     };
     let path = out.join("manifest.json");

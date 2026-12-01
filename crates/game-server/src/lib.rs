@@ -88,6 +88,7 @@ impl Server {
             max_input_rate: u16::try_from(config.max_input_rate).unwrap_or(u16::MAX),
             max_message_bytes: MAX_CLIENT_MESSAGE_BYTES as u32,
             movement,
+            vehicles: game_vehicle::all_specs(),
             world,
         };
         let state = AppState {

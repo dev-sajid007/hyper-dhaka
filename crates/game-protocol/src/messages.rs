@@ -57,6 +57,7 @@ impl Default for Quat {
 #[ts(export)]
 pub enum EntityKind {
     Player,
+    Vehicle,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -69,6 +70,14 @@ pub struct EntityState {
     pub position: Vec3,
     pub rotation: Quat,
     pub velocity: Vec3,
+    /// Present on vehicles.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub vehicle: Option<crate::VehicleInfo>,
+    /// Present on players sitting in a vehicle: that vehicle's entity id.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub seat: Option<EntityId>,
 }
 
 /// C→S, first message on a connection.
@@ -111,6 +120,9 @@ pub struct Input {
     pub yaw: f32,
     pub jump: bool,
     pub sprint: bool,
+    /// Enter/exit a vehicle; acts on the false → true transition.
+    #[serde(default)]
+    pub interact: bool,
 }
 
 /// S→C, full world state at `tick`.

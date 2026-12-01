@@ -72,6 +72,18 @@ pub fn test_map() -> WorldConfig {
         spawn_points: vec![Vec3::new(-4.0, 0.0, 12.0), Vec3::new(4.0, 0.0, 12.0)],
         map: None,
         prisms: Vec::new(),
+        vehicles: vec![
+            game_protocol::VehicleSpawn {
+                model: game_protocol::VehicleModel::Car,
+                position: Vec3::new(-8.0, 0.0, 20.0),
+                yaw: 0.0,
+            },
+            game_protocol::VehicleSpawn {
+                model: game_protocol::VehicleModel::Cng,
+                position: Vec3::new(8.0, 0.0, 20.0),
+                yaw: 0.0,
+            },
+        ],
     }
 }
 

@@ -55,6 +55,8 @@ fn random_walks_never_break_collision_invariants() {
     let mut until = [0u32; PLAYERS];
     let mut seq = [0u32; PLAYERS];
     let mut prev: Vec<Vec3> = ids.iter().map(|i| sim.player_state(i.player).unwrap().position).collect();
+    let mut prev_seat: Vec<Option<u32>> = vec![None; PLAYERS];
+    let mut entered = 0u32;
     let (mut max_y, mut travelled) = (0.0f32, 0.0f32);
     // Ticks where a player pushing at full walk speed moved less than half
     // that: evidence the walk really runs into walls, pillars and players.
@@ -73,29 +75,51 @@ fn random_walks_never_break_collision_invariants() {
                     yaw: (rng.unit() * 2.0 - 1.0) * std::f32::consts::PI,
                     jump: false,
                     sprint: rng.unit() < 0.5,
+                    interact: false,
                 };
             }
             seq[k] += 1;
             let jump = rng.unit() < 0.04;
-            sim.push_input(id.player, Input { seq: seq[k], jump, ..current[k] });
+            // Occasionally press E: gets into a nearby vehicle or out of one.
+            let interact = rng.unit() < 0.03;
+            sim.push_input(id.player, Input { seq: seq[k], jump, interact, ..current[k] });
         }
         sim.step();
 
         let recoveries = sim.take_recoveries();
         assert!(recoveries.is_empty(), "tick {tick}: invariant recoveries {recoveries:?}");
         let pos: Vec<Vec3> = ids.iter().map(|i| sim.player_state(i.player).unwrap().position).collect();
+        let seats: Vec<Option<u32>> = ids.iter().map(|i| sim.seat_of(i.player)).collect();
         for (k, p) in pos.iter().enumerate() {
+            let seat_changed = seats[k] != prev_seat[k];
+            if seat_changed && seats[k].is_some() {
+                entered += 1;
+            }
             assert!(p.is_finite(), "tick {tick} player {k}: non-finite {p:?}");
-            assert!(p.y > -0.05 && p.y < 8.0, "tick {tick} player {k}: height {p:?}");
+            assert!(
+                p.y > -0.05 && p.y < 8.0,
+                "tick {tick} player {k}: height {p:?} prev {:?} seat {:?} -> {:?} input {:?}",
+                prev[k],
+                prev_seat[k],
+                seats[k],
+                current[k]
+            );
             if let Some(s) = inside(&solids, *p) {
                 panic!("tick {tick} player {k}: inside prism {s} at {p:?}");
             }
             let step = (p.x - prev[k].x).hypot(p.z - prev[k].z);
-            // Up to two inputs may be consumed per tick when backlogged.
+            // Up to two inputs may be consumed per tick when backlogged; drivers
+            // move at vehicle speed; entering/leaving jumps to the seat/door.
+            let top = if seats[k].is_some() { 16.7 } else { cfg.sprint_speed };
             assert!(
-                step <= 2.0 * cfg.sprint_speed / TICK_HZ as f32 * 1.25 + 0.05,
-                "tick {tick} player {k}: moved {step}"
+                seat_changed || step <= 2.0 * top / TICK_HZ as f32 * 1.25 + 0.05,
+                "tick {tick} player {k}: moved {step} from {:?} to {p:?}, seat {:?}",
+                prev[k],
+                seats[k]
             );
+            if seat_changed {
+                continue;
+            }
             travelled += step;
             let pushing = current[k].move_x != 0.0 || current[k].move_z != 0.0;
             if pushing && tick > 30 && step < 0.5 * cfg.walk_speed / TICK_HZ as f32 {
@@ -103,7 +127,8 @@ fn random_walks_never_break_collision_invariants() {
             }
             max_y = max_y.max(p.y);
             for (j, q) in pos.iter().enumerate().skip(k + 1) {
-                if (p.y - q.y).abs() < 1.8 {
+                // Drivers are represented by their vehicle, checked by physics.
+                if seats[k].is_none() && seats[j].is_none() && (p.y - q.y).abs() < 1.8 {
                     let d = (p.x - q.x).hypot(p.z - q.z);
                     assert!(d >= apart, "tick {tick}: players {k} and {j} overlap ({d:.3} m) at {p:?} / {q:?}");
                     if d < apart + 0.1 {
@@ -113,13 +138,16 @@ fn random_walks_never_break_collision_invariants() {
             }
         }
         prev = pos;
+        prev_seat = seats;
     }
     // The walk must actually exercise the map: distance covered and jumps.
     assert!(travelled > PLAYERS as f32 * 150.0, "players barely moved: {travelled:.0} m");
     assert!(max_y > 0.5, "nobody jumped");
     println!(
-        "travelled {travelled:.0} m, blocked ticks {blocked}, player contacts {close_encounters}, max y {max_y:.2}"
+        "travelled {travelled:.0} m, blocked ticks {blocked}, player contacts {close_encounters}, \
+         max y {max_y:.2}, vehicle entries {entered}"
     );
+    assert!(entered > 0, "nobody ever got into a vehicle");
     assert!(blocked > 100, "walk never ran into anything ({blocked} blocked ticks)");
     assert!(close_encounters > 0, "players never touched");
 }

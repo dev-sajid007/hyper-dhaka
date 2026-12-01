@@ -174,6 +174,7 @@ impl LoadedMap {
                 attribution: self.manifest.attribution.clone(),
             }),
             prisms: self.prisms.clone(),
+            vehicles: self.manifest.vehicles.clone(),
         }
     }
 }

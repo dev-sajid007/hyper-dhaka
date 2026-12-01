@@ -3,6 +3,7 @@ import type { ChunkEntry } from "./ChunkEntry";
 import type { MapOrigin } from "./MapOrigin";
 import type { MapSource } from "./MapSource";
 import type { Vec3 } from "./Vec3";
+import type { VehicleSpawn } from "./VehicleSpawn";
 
 /**
  * `manifest.json` of a generated map.
@@ -15,4 +16,8 @@ attribution: string, license: string, source: MapSource, origin: MapOrigin, chun
 /**
  * The playable district is `[-halfExtent, halfExtent]` on X and Z.
  */
-halfExtent: number, spawnPoints: Array<Vec3>, chunks: Array<ChunkEntry>, };
+halfExtent: number, spawnPoints: Array<Vec3>, 
+/**
+ * Parked vehicles (optional; older manifests have none).
+ */
+vehicles: Array<VehicleSpawn>, chunks: Array<ChunkEntry>, };

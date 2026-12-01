@@ -25,6 +25,8 @@ export interface CollisionWorld {
   readonly prisms?: readonly CollisionPrism[];
   /** Other players' feet positions (solid cylinders of the same size). */
   readonly players?: readonly { x: number; y: number; z: number }[];
+  /** Vehicle capsules (centre, facing, radius, half-length). */
+  readonly vehicles?: readonly { id: number; x: number; z: number; yaw: number; radius: number; half: number }[];
 }
 
 export function toCollisionPrism(p: Prism): CollisionPrism {
@@ -271,6 +273,22 @@ export function stepMovement(
       p.x = o.x + (dx / d) * apart;
       p.z = o.z + (dz / d) * apart;
     }
+  }
+  // Vehicles: capsules lying along their facing, up to roof height.
+  for (const v of world.vehicles ?? []) {
+    if (y > 2 * v.radius + 0.1) continue; // standing on the roof
+    const fx = -Math.sin(v.yaw);
+    const fz = -Math.cos(v.yaw);
+    const t = Math.min(Math.max((p.x - v.x) * fx + (p.z - v.z) * fz, -v.half), v.half);
+    const qx = v.x + fx * t;
+    const qz = v.z + fz * t;
+    const d = Math.hypot(p.x - qx, p.z - qz);
+    const need = radius + v.radius;
+    if (d >= need) continue;
+    const ux = d > 1e-9 ? (p.x - qx) / d : 1;
+    const uz = d > 1e-9 ? (p.z - qz) / d : 0;
+    p.x = qx + ux * need;
+    p.z = qz + uz * need;
   }
   const limit = world.groundHalfExtent - cfg.capsuleRadius;
   p.x = Math.min(Math.max(p.x, -limit), limit);

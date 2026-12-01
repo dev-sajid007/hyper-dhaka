@@ -69,13 +69,15 @@ export function Hud({ store }: { store: HudStore }) {
           </select>
         </label>
       ) : null}
+      {s.speedKmh !== null ? <div className="speedo">{Math.round(s.speedKmh)} km/h</div> : null}
+      {s.prompt ? <div className="prompt">{s.prompt}</div> : null}
       {s.attribution ? (
         <a className="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           {s.attribution}
         </a>
       ) : null}
       {!s.pointerLocked && ok ? (
-        <div className="hint">Click to look around · WASD move · Shift sprint · Space jump · Wheel zoom · Esc release mouse</div>
+        <div className="hint">Click to look around · WASD move · Shift sprint · Space jump · E drive · Wheel zoom · Esc release mouse</div>
       ) : null}
     </>
   );

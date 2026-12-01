@@ -395,7 +395,7 @@ mod tests {
 
         let snap = loop {
             let s = next_snapshot(&mut rx_a).await;
-            if s.entities.len() == 2 {
+            if s.entities.iter().filter(|e| e.kind == game_protocol::EntityKind::Player).count() == 2 {
                 break s;
             }
         };

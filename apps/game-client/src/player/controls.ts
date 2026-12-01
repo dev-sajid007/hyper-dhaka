@@ -11,6 +11,8 @@ export class Controls {
   pitch = 0.35;
   private keys = new Set<string>();
   private zoomDelta = 0;
+  /** `performance.now()` of the last mouse-look movement. */
+  lastLookAt = 0;
   private disposers: Array<() => void> = [];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -26,6 +28,7 @@ export class Controls {
     const move = (e: MouseEvent) => {
       if (document.pointerLockElement !== canvas) return;
       this.yaw = wrapAngle(this.yaw - e.movementX * MOUSE_SENSITIVITY);
+      if (e.movementX !== 0 || e.movementY !== 0) this.lastLookAt = performance.now();
       this.pitch = Math.min(MAX_PITCH, Math.max(MIN_PITCH, this.pitch + e.movementY * MOUSE_SENSITIVITY));
     };
     const wheel = (e: WheelEvent) => {
@@ -65,13 +68,14 @@ export class Controls {
     return p - n;
   }
 
-  sample(): MoveInput {
+  sample(): MoveInput & { interact: boolean } {
     return {
       moveX: this.axis(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]),
       moveZ: this.axis(["KeyS", "ArrowDown"], ["KeyW", "ArrowUp"]),
       yaw: this.yaw,
       jump: this.keys.has("Space"),
       sprint: this.keys.has("ShiftLeft") || this.keys.has("ShiftRight"),
+      interact: this.keys.has("KeyE"),
     };
   }
 

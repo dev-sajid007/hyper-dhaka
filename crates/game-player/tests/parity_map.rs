@@ -55,6 +55,7 @@ fn trajectory() -> (Value, u32) {
                 yaw: ((next() % 628) as f32 / 100.0) - std::f32::consts::PI,
                 jump: false,
                 sprint: next() % 2 == 0,
+                interact: false,
             };
         }
         let this = Input { seq, jump: next() % 25 == 0, ..input };

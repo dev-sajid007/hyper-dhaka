@@ -9,6 +9,7 @@ publish.workspace = true
 game-protocol.workspace = true
 game-world.workspace = true
 game-player.workspace = true
+game-vehicle.workspace = true
 game-core.workspace = true
 game-network.workspace = true
 axum.workspace = true

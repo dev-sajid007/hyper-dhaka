@@ -637,6 +637,7 @@ dependencies = [
  "game-physics",
  "game-player",
  "game-protocol",
+ "game-vehicle",
  "game-world",
  "thiserror 2.0.21",
  "tokio",
@@ -706,6 +707,7 @@ dependencies = [
  "game-network",
  "game-player",
  "game-protocol",
+ "game-vehicle",
  "game-world",
  "http",
  "reqwest",
@@ -716,6 +718,15 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "game-vehicle"
+version = "0.1.0"
+dependencies = [
+ "game-physics",
+ "game-protocol",
+ "serde_json",
 ]
 
 [[package]]

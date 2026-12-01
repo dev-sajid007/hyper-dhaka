@@ -44,7 +44,15 @@ fn client_cases() -> Vec<(&'static str, ClientMessage)> {
         ("client_hello", ClientMessage::Hello(Hello { version: PROTOCOL_VERSION, session_ticket: None })),
         (
             "client_input",
-            ClientMessage::Input(Input { seq: 42, move_x: -1.0, move_z: 0.5, yaw: 1.25, jump: true, sprint: false }),
+            ClientMessage::Input(Input {
+                seq: 42,
+                move_x: -1.0,
+                move_z: 0.5,
+                yaw: 1.25,
+                jump: true,
+                sprint: false,
+                interact: true,
+            }),
         ),
         ("client_ping", ClientMessage::Ping(Ping { nonce: 7 })),
     ]
@@ -67,13 +75,31 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
             ServerMessage::Snapshot(Snapshot {
                 tick: 1234,
                 ack_seq: 42,
-                entities: vec![EntityState {
-                    id: 5,
-                    kind: EntityKind::Player,
-                    position: Vec3::new(1.5, 0.0, -2.25),
-                    rotation: Quat::from_yaw(0.0),
-                    velocity: Vec3::new(0.0, -0.5, 4.0),
-                }],
+                entities: vec![
+                    EntityState {
+                        id: 5,
+                        kind: EntityKind::Player,
+                        position: Vec3::new(1.5, 0.0, -2.25),
+                        rotation: Quat::from_yaw(0.0),
+                        velocity: Vec3::new(0.0, -0.5, 4.0),
+                        vehicle: None,
+                        seat: None,
+                    },
+                    EntityState {
+                        id: 6,
+                        kind: EntityKind::Vehicle,
+                        position: Vec3::new(10.0, 0.0, 4.0),
+                        rotation: Quat::from_yaw(1.5),
+                        velocity: Vec3::new(-3.0, 0.0, 0.0),
+                        vehicle: Some(VehicleInfo {
+                            model: VehicleModel::Cng,
+                            driver: Some(5),
+                            steer: 0.25,
+                            speed: 3.0,
+                        }),
+                        seat: None,
+                    },
+                ],
                 removed: vec![9],
             }),
         ),
@@ -106,8 +132,8 @@ fn server_messages_match_fixtures_and_round_trip() {
 #[test]
 fn messages_are_maps_with_string_keys() {
     let bytes = encode_client(&client_cases()[1].1).unwrap();
-    // fixmap marker with 7 entries (type + 6 fields), then "type".
-    assert_eq!(bytes[0], 0x87);
+    // fixmap marker with 8 entries (type + 7 fields), then "type".
+    assert_eq!(bytes[0], 0x88);
     assert_eq!(&bytes[1..6], b"\xa4type");
 }
 
@@ -116,7 +142,15 @@ fn decodes_typescript_encoded_input() {
     let msg = decode_client(&read_fixture("js_client_input")).expect("decode JS input");
     assert_eq!(
         msg,
-        ClientMessage::Input(Input { seq: 42, move_x: -1.0, move_z: 0.5, yaw: 1.25, jump: true, sprint: false })
+        ClientMessage::Input(Input {
+            seq: 42,
+            move_x: -1.0,
+            move_z: 0.5,
+            yaw: 1.25,
+            jump: true,
+            sprint: false,
+            interact: true
+        })
     );
     let hello = decode_client(&read_fixture("js_client_hello")).expect("decode JS hello");
     assert_eq!(hello, ClientMessage::Hello(Hello { version: PROTOCOL_VERSION, session_ticket: None }));

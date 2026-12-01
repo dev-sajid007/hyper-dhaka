@@ -20,4 +20,8 @@ moveZ: number,
  * Camera yaw in radians about +Y (0 looks along −Z). Movement axes are
  * relative to it; the server turns the character towards the result.
  */
-yaw: number, jump: boolean, sprint: boolean, };
+yaw: number, jump: boolean, sprint: boolean, 
+/**
+ * Enter/exit a vehicle; acts on the false → true transition.
+ */
+interact: boolean, };

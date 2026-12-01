@@ -5,7 +5,16 @@ import {
   Quaternion,
   SSAO2RenderingPipeline,
 } from "@babylonjs/core";
-import type { EntityState, Input, PublicConfig, ServerMessage, Snapshot, Welcome } from "@hyper-dhaka/game-types";
+import type {
+  EntityState,
+  Input,
+  PublicConfig,
+  ServerMessage,
+  Snapshot,
+  VehicleInfo,
+  VehicleSpec,
+  Welcome,
+} from "@hyper-dhaka/game-types";
 import { createEngine } from "./engine/createEngine";
 import { DynamicResolution } from "./engine/dynamicResolution";
 import { choosePreset, PRESETS, readStoredPreset, storePreset, type PresetName } from "./engine/graphics";
@@ -23,6 +32,9 @@ import type { HudStore } from "./ui/hudStore";
 import { fetchManifest, MapStreamer } from "./world/mapStream";
 import { CASTER_LAYERS, fetchAssetIndex, layerOf } from "./world/materials";
 import { createWorldScene } from "./world/scene";
+import { capsuleOf, vehicleStateOf, type VehicleFootprint, type VehicleState } from "./vehicle/drive";
+import { modelLabel, VehicleMesh } from "./vehicle/meshes";
+import { VehiclePredictor } from "./vehicle/predictor";
 
 const MAX_STEPS_PER_FRAME = 5;
 const HUD_INTERVAL_MS = 250;
@@ -36,6 +48,21 @@ interface Remote {
   animator: Animator;
   tracker: MotionTracker;
 }
+
+interface RemoteVehicle {
+  mesh: VehicleMesh;
+  buffer: InterpolationBuffer;
+  info: VehicleInfo;
+  latest: EntityState;
+}
+
+/** Must match `ENTER_RADIUS` in crates/game-core. */
+const ENTER_RADIUS = 3.5;
+/** Must match `EXIT_MAX_SPEED` in crates/game-core. */
+const EXIT_MAX_SPEED = 2;
+const CHASE_DISTANCE = 7;
+/** Mouse idle time after which the chase camera swings behind the vehicle (ms). */
+const CHASE_RECENTRE_MS = 1200;
 
 interface LocalAvatar {
   avatar: Humanoid;
@@ -81,13 +108,16 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     obstacles: typeof config.world.obstacles;
     prisms: CollisionPrism[];
     players: { x: number; y: number; z: number }[];
+    vehicles: VehicleFootprint[];
   } = {
     groundHalfExtent: config.world.groundHalfExtent,
     obstacles: config.world.obstacles,
     prisms: [],
-    // Remote players at their latest authoritative positions.
+    // Remote players and vehicles at their latest authoritative positions.
     players: [],
+    vehicles: [],
   };
+  const specs = new Map<string, VehicleSpec>(config.vehicles.map((v) => [v.model, v]));
   const orbit = new OrbitCamera(camera, new CollisionBlocker(() => collision));
   const footRadius = config.movement.capsuleRadius + config.movement.controllerOffset;
 
@@ -150,6 +180,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
   }
 
   const remotes = new Map<number, Remote>();
+  const vehicles = new Map<number, RemoteVehicle>();
+  /** Vehicle the local player is driving (from the latest snapshot). */
+  let seat: number | null = null;
+  let vehiclePredictor: VehiclePredictor | null = null;
+  let footDistance = orbit.distance;
   const clock = new ServerClock();
   let welcome: Welcome | null = null;
   let predictor: Predictor | null = null;
@@ -208,10 +243,20 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     clock.observe(serverMs, at);
 
     const present = new Set<number>();
-    collision.players = snap.entities.filter((e) => e.id !== welcome?.entityId).map((e) => e.position);
+    collision.players = snap.entities
+      .filter((e) => e.kind === "player" && e.id !== welcome?.entityId && e.seat == null)
+      .map((e) => e.position);
+    collision.vehicles = snap.entities
+      .filter((e) => e.kind === "vehicle" && e.vehicle)
+      .map((e) => {
+        const spec = specs.get(e.vehicle!.model);
+        const c = spec ? capsuleOf(spec) : { radius: 0.9, half: 1.2 };
+        return { id: e.id, x: e.position.x, z: e.position.z, yaw: yawOfQuat(e.rotation), radius: c.radius, half: c.half };
+      });
     for (const e of snap.entities) {
       present.add(e.id);
-      if (e.id === welcome.entityId) applyLocal(e, snap.ackSeq);
+      if (e.kind === "vehicle") applyVehicle(e, serverMs, snap.ackSeq);
+      else if (e.id === welcome.entityId) applyLocal(e, snap.ackSeq);
       else applyRemote(e, serverMs);
     }
     for (const [id, r] of remotes) {
@@ -220,9 +265,56 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
         remotes.delete(id);
       }
     }
+    for (const [id, v] of vehicles) {
+      if (!present.has(id) || snap.removed.includes(id)) {
+        v.mesh.dispose();
+        vehicles.delete(id);
+      }
+    }
+  }
+
+  function applyVehicle(e: EntityState, serverMs: number, ackSeq: number): void {
+    const info = e.vehicle;
+    const spec = info ? specs.get(info.model) : undefined;
+    if (!info || !spec) return;
+    let v = vehicles.get(e.id);
+    if (!v) {
+      v = { mesh: new VehicleMesh(scene, shadows, e.id, spec), buffer: new InterpolationBuffer(), info, latest: e };
+      vehicles.set(e.id, v);
+    }
+    v.info = info;
+    v.latest = e;
+    v.buffer.push(serverMs, e);
+    if (vehiclePredictor?.vehicleId === e.id) vehiclePredictor.reconcile(e, ackSeq);
   }
 
   function applyLocal(e: EntityState, ackSeq: number): void {
+    // Seat changes are server-authoritative (not predicted): switch modes.
+    const newSeat = e.seat ?? null;
+    if (newSeat !== seat) {
+      seat = newSeat;
+      if (seat !== null) {
+        const v = vehicles.get(seat);
+        const spec = v ? specs.get(v.info.model) : undefined;
+        vehiclePredictor = v && spec ? new VehiclePredictor(seat, spec, vehicleStateOf(v.latest), collision, stepDt) : null;
+        if (local) local.avatar.root.setEnabled(false);
+        footDistance = orbit.distance;
+        orbit.distance = Math.max(orbit.distance, CHASE_DISTANCE);
+      } else {
+        vehiclePredictor = null;
+        if (local) local.avatar.root.setEnabled(true);
+        orbit.distance = footDistance;
+        // Back on foot: restart prediction from where the server put us.
+        predictor = new Predictor(
+          fromServer(e.position, e.velocity, yawOfQuat(e.rotation), config.movement, collision),
+          config.movement,
+          collision,
+          stepDt,
+        );
+        return;
+      }
+    }
+    if (seat !== null) return; // the vehicle predictor reconciles from the vehicle entity
     if (!predictor) {
       const facing = yawOfQuat(e.rotation);
       predictor = new Predictor(
@@ -256,6 +348,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
       remotes.set(e.id, r);
     }
     r.buffer.push(serverMs, e);
+    // Passengers ride inside their vehicle: hide the walking figure.
+    r.avatar.root.setEnabled(e.seat == null);
   }
 
   function fixedStep(): void {
@@ -263,15 +357,32 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     const sample = controls.sample();
     seq += 1;
     const input: Input = { seq, ...sample };
-    predictor.applyLocal(input);
+    if (vehiclePredictor) vehiclePredictor.applyLocal(input);
+    else if (seat === null) predictor.applyLocal(input);
     connection.send({ type: "input", ...input });
+  }
+
+  /** Nearest free vehicle within reach of the local player, for the HUD prompt. */
+  function nearbyVehicle(): RemoteVehicle | null {
+    if (!predictor || seat !== null) return null;
+    let best: RemoteVehicle | null = null;
+    let bestD = ENTER_RADIUS;
+    for (const v of vehicles.values()) {
+      if (v.info.driver != null) continue;
+      const d = Math.hypot(v.latest.position.x - predictor.state.x, v.latest.position.z - predictor.state.z);
+      if (d <= bestD) {
+        bestD = d;
+        best = v;
+      }
+    }
+    return best;
   }
 
   // Streaming runs on a timer, not the render loop, so a throttled or
   // stalled tab still loads the world around the player.
   const streamTimer = window.setInterval(() => {
     if (!streamer) return;
-    const at = predictor?.state ?? config.world.spawnPoints[0];
+    const at = vehiclePredictor?.state ?? predictor?.state ?? config.world.spawnPoints[0];
     if (at) streamer.update(at.x, at.z);
   }, STREAM_INTERVAL_MS);
 
@@ -308,7 +419,17 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     const scaled = dynres.sample(engine.getDeltaTime());
     if (scaled !== null) engine.setHardwareScalingLevel(scaled);
     orbit.zoom(controls.consumeZoom());
-    if (predictor && local) {
+    const alphaStep = accumulator / stepDt;
+    let driving: VehicleState | null = null;
+    if (vehiclePredictor) {
+      driving = vehiclePredictor.renderPose(alphaStep, frameDt);
+      // Chase camera: swing behind the vehicle when the mouse is idle.
+      if (now - controls.lastLookAt > CHASE_RECENTRE_MS && Math.abs(driving.speed) > 1) {
+        const behind = driving.speed >= 0 ? driving.yaw : driving.yaw + Math.PI;
+        controls.yaw = wrapAngle(controls.yaw + wrapAngle(behind - controls.yaw) * (1 - Math.exp(-2.5 * frameDt)));
+      }
+      orbit.update({ x: driving.x, y: 0.3, z: driving.z }, controls.yaw, controls.pitch, frameDt);
+    } else if (predictor && local && seat === null) {
       const alpha = accumulator / stepDt;
       const p = predictor.renderPosition(alpha, frameDt);
       const facing = predictor.renderFacing(alpha);
@@ -336,6 +457,15 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
       local.avatar.setOpacity((orbit.boomLength - 0.7) / 0.9);
     }
     const serverNow = clock.now(now);
+    for (const [id, v] of vehicles) {
+      if (driving && id === vehiclePredictor?.vehicleId) {
+        v.mesh.update(driving.x, driving.z, driving.yaw, driving.steer, driving.speed, frameDt);
+        continue;
+      }
+      const s = serverNow !== null ? v.buffer.sample(serverNow - interpDelayMs) : null;
+      if (!s) continue;
+      v.mesh.update(s.position.x, s.position.z, yawOfQuat(s.rotation), v.info.steer, v.info.speed, frameDt);
+    }
     if (serverNow !== null) {
       for (const r of remotes.values()) {
         const s = r.buffer.sample(serverNow - interpDelayMs);
@@ -364,9 +494,20 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
           ? `${streamer.lodCounts[0]}+${streamer.lodCounts[1]}${streamer.pendingCount ? ` (+${streamer.pendingCount})` : ""}`
           : "—",
         renderScale: 1 / dynres.scaling,
+        ...vehicleHud(),
       });
     }
   });
+
+  function vehicleHud(): { prompt: string | null; speedKmh: number | null } {
+    if (vehiclePredictor) {
+      const kmh = Math.abs(vehiclePredictor.state.speed) * 3.6;
+      const prompt = Math.abs(vehiclePredictor.state.speed) <= EXIT_MAX_SPEED ? "E — Get out" : null;
+      return { prompt, speedKmh: kmh };
+    }
+    const near = nearbyVehicle();
+    return { prompt: near ? `E — Drive ${modelLabel(near.info.model)}` : null, speedKmh: null };
+  }
 
   const onResize = () => engine.resize();
   window.addEventListener("resize", onResize);
@@ -407,6 +548,15 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     },
     get welcome() {
       return welcome;
+    },
+    get seat() {
+      return seat;
+    },
+    get vehicles() {
+      return [...vehicles.values()].map((v) => ({ id: v.mesh.id, model: v.info.model, driver: v.info.driver, x: v.latest.position.x, z: v.latest.position.z }));
+    },
+    get driving() {
+      return vehiclePredictor?.state ?? null;
     },
   };
 

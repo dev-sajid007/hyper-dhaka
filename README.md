@@ -2,7 +2,9 @@
 
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
-**Current milestone: M05.** Players now collide with each other. Map colliders are validated and repaired, and the server checks collision invariants every tick, with recovery and metrics. Fuzz and parity tests run on the real map.
+**Current milestone: M06.** There are drivable vehicles: a compact car and a CNG auto-rickshaw are parked near the spawns. Walk up, press **E** to drive (W/S throttle and brake, A/D steer, Space handbrake), and press **E** again to get out when slow. Driving is server-authoritative and client-predicted, with a chase camera and speedometer.
+
+**M05:** players collide with each other. Map colliders are validated and repaired, and the server checks collision invariants every tick, with recovery and metrics. Fuzz and parity tests run on the real map.
 
 **M04:** the game runs in a 512 × 512 m Mirpur-10 district generated from OpenStreetMap data and streamed to the client in 128 m chunks.
 
@@ -22,7 +24,7 @@ Map data © OpenStreetMap contributors, ODbL: see [assets/maps/mirpur10/LICENSE.
 - a procedurally animated humanoid
 - an orbit camera with collision and zoom
 
-Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md).
+Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md).
 
 ## Requirements
 
@@ -56,7 +58,8 @@ Open http://localhost:5173 in two browser tabs. Click the canvas to capture the 
 | W A S D / arrows | move |
 | Mouse | orbit the camera (movement is relative to it) |
 | Shift | sprint |
-| Space | jump |
+| Space | jump (handbrake while driving) |
+| E | get into / out of a nearby vehicle |
 | Mouse wheel | zoom the camera |
 | Esc | release the mouse |
 
@@ -161,6 +164,7 @@ crates/
   game-assets/           procedural PBR textures and HDR sky for the client
   game-physics/          Rapier colliders and character controller
   game-player/           movement rules
+  game-vehicle/          vehicle specs and driving model
   game-core/             ECS simulation, tick scheduler, simulation thread
   game-network/          sessions, input admission, snapshot delivery
   game-server/           Axum entrypoint, configuration

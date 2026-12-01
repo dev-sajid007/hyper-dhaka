@@ -143,7 +143,7 @@ async fn expect_closed(ws: &mut Ws) {
 }
 
 fn input(seq: u32, move_z: f32) -> ClientMessage {
-    ClientMessage::Input(Input { seq, move_x: 0.0, move_z, yaw: 0.0, jump: false, sprint: false })
+    ClientMessage::Input(Input { seq, move_x: 0.0, move_z, yaw: 0.0, jump: false, sprint: false, interact: false })
 }
 
 #[tokio::test]
@@ -266,11 +266,26 @@ async fn rejects_oversized_messages() {
 async fn rejects_invalid_input_values_and_keeps_session() {
     let srv = TestServer::start().await;
     let (mut ws, w) = handshake(&srv.ws_url()).await;
-    let bad =
-        ClientMessage::Input(Input { seq: 1, move_x: f32::NAN, move_z: 0.0, yaw: 0.0, jump: false, sprint: false });
+    let bad = ClientMessage::Input(Input {
+        seq: 1,
+        move_x: f32::NAN,
+        move_z: 0.0,
+        yaw: 0.0,
+        jump: false,
+        sprint: false,
+        interact: false,
+    });
     send(&mut ws, &bad).await;
     expect_error(&mut ws, ErrorCode::InvalidInput).await;
-    let bad = ClientMessage::Input(Input { seq: 2, move_x: 5.0, move_z: 0.0, yaw: 0.0, jump: false, sprint: false });
+    let bad = ClientMessage::Input(Input {
+        seq: 2,
+        move_x: 5.0,
+        move_z: 0.0,
+        yaw: 0.0,
+        jump: false,
+        sprint: false,
+        interact: false,
+    });
     send(&mut ws, &bad).await;
     // Valid input still works and is acknowledged.
     send(&mut ws, &input(3, 1.0)).await;
@@ -373,15 +388,26 @@ async fn players_cannot_walk_through_each_other() {
     let srv = TestServer::start().await;
     let (mut a, wa) = handshake(&srv.ws_url()).await;
     let (b, wb) = handshake(&srv.ws_url()).await;
-    let both = |s: &Snapshot| s.entities.len() == 2;
+    let both = |s: &Snapshot| s.entities.iter().filter(|e| e.kind == EntityKind::Player).count() == 2;
     let s = snapshot_until(&mut a, both).await;
     let pa = s.entities.iter().find(|e| e.id == wa.entity_id).unwrap().position;
     let pb = s.entities.iter().find(|e| e.id == wb.entity_id).unwrap().position;
     // Camera yaw so that "forward" points from A to B.
     let yaw = (-(pb.x - pa.x)).atan2(-(pb.z - pa.z));
     for seq in 1..=60 {
-        send(&mut a, &ClientMessage::Input(Input { seq, move_x: 0.0, move_z: 1.0, yaw, jump: false, sprint: true }))
-            .await;
+        send(
+            &mut a,
+            &ClientMessage::Input(Input {
+                seq,
+                move_x: 0.0,
+                move_z: 1.0,
+                yaw,
+                jump: false,
+                sprint: true,
+                interact: false,
+            }),
+        )
+        .await;
         tokio::time::sleep(Duration::from_millis(33)).await;
     }
     // Wait until the server has applied every input (older snapshots are still queued).
@@ -393,5 +419,66 @@ async fn players_cannot_walk_through_each_other() {
     assert!(d >= 0.69, "players overlap: {d}");
     // A really did walk up to B (it was ~8 m away).
     assert!(d < 1.5, "A never reached B: {d}");
+    srv.stop().await;
+}
+
+#[tokio::test]
+async fn enter_drive_and_exit_over_the_network() {
+    let srv = TestServer::start().await;
+    let (mut ws, w) = handshake(&srv.ws_url()).await;
+    let s = snapshot_until(&mut ws, |s| s.entities.iter().any(|e| e.kind == EntityKind::Vehicle)).await;
+    let me = s.entities.iter().find(|e| e.id == w.entity_id).unwrap().position;
+    let car = s
+        .entities
+        .iter()
+        .filter(|e| e.kind == EntityKind::Vehicle)
+        .min_by(|a, b| {
+            let d = |e: &EntityState| (e.position.x - me.x).hypot(e.position.z - me.z);
+            d(a).total_cmp(&d(b))
+        })
+        .unwrap()
+        .clone();
+    let mut seq = 0u32;
+    let drive = |seq: &mut u32, move_z: f32, yaw: f32, interact: bool| {
+        *seq += 1;
+        ClientMessage::Input(Input { seq: *seq, move_x: 0.0, move_z, yaw, jump: false, sprint: true, interact })
+    };
+    // Walk to the vehicle.
+    let yaw = (-(car.position.x - me.x)).atan2(-(car.position.z - me.z));
+    let dist = (car.position.x - me.x).hypot(car.position.z - me.z);
+    let ticks = ((dist - 2.5).max(0.0) / 7.0 * 30.0).ceil() as u32 + 3;
+    for _ in 0..ticks {
+        send(&mut ws, &drive(&mut seq, 1.0, yaw, false)).await;
+        tokio::time::sleep(Duration::from_millis(33)).await;
+    }
+    // Press E (then release) and wait for the seat.
+    send(&mut ws, &drive(&mut seq, 0.0, yaw, true)).await;
+    send(&mut ws, &drive(&mut seq, 0.0, yaw, false)).await;
+    let seated =
+        snapshot_until(&mut ws, |s| s.entities.iter().any(|e| e.id == w.entity_id && e.seat == Some(car.id))).await;
+    let v = seated.entities.iter().find(|e| e.id == car.id).unwrap();
+    assert_eq!(v.vehicle.unwrap().driver, Some(w.entity_id));
+    // Drive forward for a second.
+    let mut last = 0;
+    for _ in 0..30 {
+        send(&mut ws, &drive(&mut seq, 1.0, 0.0, false)).await;
+        last = seq;
+        tokio::time::sleep(Duration::from_millis(33)).await;
+    }
+    let moving = snapshot_until(&mut ws, |s| s.ack_seq == last).await;
+    let v = moving.entities.iter().find(|e| e.id == car.id).unwrap();
+    assert!(v.vehicle.unwrap().speed > 2.0, "car is moving: {:?}", v.vehicle);
+    assert!((v.position.x - car.position.x).hypot(v.position.z - car.position.z) > 1.0);
+    // Brake (holding brake past a stop would reverse), coast, then get out.
+    for k in 0..45 {
+        let throttle = if k < 15 { -1.0 } else { 0.0 };
+        send(&mut ws, &drive(&mut seq, throttle, 0.0, false)).await;
+        last = seq;
+        tokio::time::sleep(Duration::from_millis(33)).await;
+    }
+    let _ = snapshot_until(&mut ws, |s| s.ack_seq == last).await;
+    send(&mut ws, &drive(&mut seq, 0.0, 0.0, true)).await;
+    let out = snapshot_until(&mut ws, |s| s.entities.iter().any(|e| e.id == w.entity_id && e.seat.is_none())).await;
+    assert_eq!(out.entities.iter().find(|e| e.id == car.id).unwrap().vehicle.unwrap().driver, None);
     srv.stop().await;
 }

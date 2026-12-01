@@ -14,6 +14,7 @@ game-physics = { path = "crates/game-physics" }
 game-player = { path = "crates/game-player" }
 game-core = { path = "crates/game-core" }
 game-network = { path = "crates/game-network" }
+game-vehicle = { path = "crates/game-vehicle" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

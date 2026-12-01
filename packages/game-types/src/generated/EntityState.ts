@@ -2,9 +2,18 @@
 import type { EntityKind } from "./EntityKind";
 import type { Quat } from "./Quat";
 import type { Vec3 } from "./Vec3";
+import type { VehicleInfo } from "./VehicleInfo";
 
 export type EntityState = { id: number, kind: EntityKind, 
 /**
  * Feet position (bottom of the capsule).
  */
-position: Vec3, rotation: Quat, velocity: Vec3, };
+position: Vec3, rotation: Quat, velocity: Vec3, 
+/**
+ * Present on vehicles.
+ */
+vehicle?: VehicleInfo | null, 
+/**
+ * Present on players sitting in a vehicle: that vehicle's entity id.
+ */
+seat?: number | null, };
