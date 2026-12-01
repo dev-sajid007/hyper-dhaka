@@ -12,6 +12,7 @@ mod codec;
 mod config;
 mod map;
 mod messages;
+mod traffic;
 mod validate;
 mod vehicle;
 
@@ -23,6 +24,9 @@ pub use map::{
     MAP_FORMAT_VERSION,
 };
 pub use messages::*;
+pub use traffic::{
+    JunctionControl, SignalHead, SignalLight, SignalPlan, TrafficJunction, TrafficLane, TrafficNetwork, Turn,
+};
 pub use validate::InputError;
 pub use vehicle::{VehicleInfo, VehicleModel, VehicleSpawn, VehicleSpec};
 
@@ -36,7 +40,9 @@ pub use vehicle::{VehicleInfo, VehicleModel, VehicleSpawn, VehicleSpec};
 /// `input.interact`, `PublicConfig.vehicles`).
 /// v5 (M07): authenticated sessions (`hello.sessionTicket` is checked),
 /// `Welcome.name`/`guest`, `EntityState.name`, interest-filtered snapshots.
-pub const PROTOCOL_VERSION: u16 = 5;
+/// v6 (M08): AI traffic (`VehicleInfo.ai`/`brake`/`indicator`), the bus
+/// model, and signal timing derived from the snapshot tick.
+pub const PROTOCOL_VERSION: u16 = 6;
 
 /// Maximum accepted size of a single client→server message, in bytes.
 pub const MAX_CLIENT_MESSAGE_BYTES: usize = 4096;

@@ -347,3 +347,31 @@ async fn enter_drive_and_exit_over_the_network() {
     assert_eq!(out.entities.iter().find(|e| e.id == car.id).unwrap().vehicle.unwrap().driver, None);
     srv.stop().await;
 }
+
+#[tokio::test]
+async fn ai_traffic_drives_past_players() {
+    let srv = TestServer::start_with(WorldChoice::Map("mirpur10".into())).await;
+    let (mut ws, _) = handshake(&srv.ws_url()).await;
+    let first = next_snapshot(&mut ws).await;
+    let ai = |s: &Snapshot| {
+        s.entities.iter().filter(|e| e.vehicle.is_some_and(|v| v.ai && v.driver.is_none())).cloned().collect::<Vec<_>>()
+    };
+    let before = ai(&first);
+    assert!(!before.is_empty(), "AI vehicles within the interest radius");
+    let mut moved = false;
+    for _ in 0..60 {
+        let s = next_snapshot(&mut ws).await;
+        for e in ai(&s) {
+            if let Some(b) = before.iter().find(|b| b.id == e.id) {
+                if (e.position.x - b.position.x).hypot(e.position.z - b.position.z) > 3.0 {
+                    moved = true;
+                }
+            }
+        }
+        if moved {
+            break;
+        }
+    }
+    assert!(moved, "traffic moves");
+    srv.stop().await;
+}

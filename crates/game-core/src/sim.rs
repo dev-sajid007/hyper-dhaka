@@ -1,12 +1,16 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use game_physics::PhysicsWorld;
 use game_player::{check_step, step_player_body, PlayerKinematics, Violation};
 use game_protocol::{
-    EntityId, EntityKind, EntityState, Input, MovementConfig, PlayerId, Vec3, VehicleInfo, VehicleSpec, WorldConfig,
+    EntityId, EntityKind, EntityState, Input, MovementConfig, PlayerId, Vec3, VehicleInfo, VehicleModel, VehicleSpec,
+    WorldConfig,
 };
+use game_traffic::{CarSpec, Network, NetworkError, Obstacle, Traffic};
 use game_vehicle::{capsule, drive, settle, Controls, VehicleKinematics};
+use rand::Rng;
 
 /// Inputs buffered per player before the oldest are discarded.
 pub const MAX_PENDING_INPUTS: usize = 8;
@@ -19,6 +23,12 @@ const KILL_PLANE_Y: f32 = -20.0;
 pub const ENTER_RADIUS: f32 = 3.5;
 /// Fastest a vehicle may be moving for its driver to get out (m/s).
 pub const EXIT_MAX_SPEED: f32 = 2.0;
+/// An AI car stuck this long with no player nearby is removed (s).
+const STUCK_REMOVE_S: f32 = 90.0;
+/// Hijacked cars left alone this long with no player nearby are removed (s).
+const ABANDONED_REMOVE_S: f32 = 120.0;
+/// "Nobody nearby" for the clean-ups above (m).
+const NOBODY_WITHIN: f32 = 60.0;
 
 #[derive(Component, Debug, Clone, Copy)]
 pub struct NetId(pub EntityId);
@@ -60,7 +70,23 @@ pub struct Vehicle {
     pub kin: VehicleKinematics,
     pub last_safe: VehicleKinematics,
     pub driver: Option<EntityId>,
+    /// Traffic-simulation key while an AI drives it.
+    pub ai: Option<u64>,
+    pub brake: bool,
+    pub indicator: i8,
+    /// For a hijacked (formerly AI) car: seconds left alone, for clean-up.
+    pub abandoned: Option<f32>,
 }
+
+impl Vehicle {
+    fn new(spec: VehicleSpec, kin: VehicleKinematics) -> Self {
+        Self { spec, kin, last_safe: kin, driver: None, ai: None, brake: false, indicator: 0, abandoned: None }
+    }
+}
+
+/// AI cars taken over by a player this tick (traffic keys).
+#[derive(Resource, Default)]
+struct Hijacked(Vec<u64>);
 
 /// A recovered invariant violation, reported to the runner for metrics/logs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -148,6 +174,7 @@ fn simulate(
     movement: Res<Movement>,
     dt: Res<FixedDt>,
     mut diagnostics: ResMut<Diagnostics>,
+    mut hijacked: ResMut<Hijacked>,
     mut players: PlayerQuery,
     mut vehicles: Query<(Entity, &NetId, &mut Vehicle)>,
 ) {
@@ -184,12 +211,23 @@ fn simulate(
                         let mut best: Option<(f32, EntityId)> = None;
                         for (_, vid, v) in vehicles.iter() {
                             let d = (v.kin.position.x - me.x).hypot(v.kin.position.z - me.z);
-                            if v.driver.is_none() && d <= ENTER_RADIUS && best.is_none_or(|(bd, _)| d < bd) {
+                            // Moving AI traffic cannot be boarded; stopped traffic can.
+                            let boardable = v.ai.is_none() || v.kin.speed.abs() <= EXIT_MAX_SPEED;
+                            if v.driver.is_none() && boardable && d <= ENTER_RADIUS && best.is_none_or(|(bd, _)| d < bd)
+                            {
                                 best = Some((d, vid.0));
                             }
                         }
                         if let Some((_, vid)) = best {
                             if let Ok((_, _, mut v)) = vehicles.get_mut(vmap[&vid]) {
+                                if let Some(key) = v.ai.take() {
+                                    // Take over an AI car: it stops being traffic.
+                                    hijacked.0.push(key);
+                                    v.kin.speed = 0.0;
+                                    v.brake = false;
+                                    v.indicator = 0;
+                                    v.abandoned = Some(0.0);
+                                }
                                 v.driver = Some(id);
                                 seat.0 = Some(vid);
                                 physics.0.remove_player(id);
@@ -262,7 +300,7 @@ fn simulate(
 
     // Vehicles nobody drove this tick coast to a stop.
     for (_, vid, mut v) in vehicles.iter_mut() {
-        if driven.contains(&vid.0) || (v.kin.speed == 0.0 && v.kin.steer == 0.0) {
+        if v.ai.is_some() || driven.contains(&vid.0) || (v.kin.speed == 0.0 && v.kin.steer == 0.0) {
             continue;
         }
         step_vehicle(&mut physics.0, vid.0, &mut v, Controls::default(), dt, &mut diagnostics);
@@ -286,6 +324,17 @@ pub struct Simulation {
     players: HashMap<PlayerId, Entity>,
     spawns: Vec<Vec3>,
     removed: Vec<EntityId>,
+    tick_hz: u32,
+    vehicles: HashMap<EntityId, Entity>,
+    traffic: Option<TrafficSim>,
+}
+
+struct TrafficSim {
+    traffic: Traffic,
+    target: usize,
+    /// Traffic key → vehicle entity id.
+    cars: HashMap<u64, EntityId>,
+    next_key: u64,
 }
 
 impl Simulation {
@@ -295,6 +344,7 @@ impl Simulation {
         world.insert_resource(Movement(movement));
         world.insert_resource(FixedDt(1.0 / tick_hz as f32));
         world.insert_resource(Diagnostics::default());
+        world.insert_resource(Hijacked::default());
         let mut schedule = Schedule::default();
         schedule.add_systems(simulate);
         let mut sim = Self {
@@ -306,6 +356,9 @@ impl Simulation {
             players: HashMap::new(),
             spawns: world_cfg.spawn_points.clone(),
             removed: Vec::new(),
+            tick_hz,
+            vehicles: HashMap::new(),
+            traffic: None,
         };
         for v in &world_cfg.vehicles {
             sim.spawn_vehicle(game_vehicle::spec(v.model), v.position, v.yaw);
@@ -320,8 +373,253 @@ impl Simulation {
         let (r, half) = capsule(&spec);
         let kin = VehicleKinematics::parked(position, yaw);
         self.world.resource_mut::<Physics>().0.add_vehicle(id, r, half, position, yaw);
-        self.world.spawn((NetId(id), Vehicle { spec, kin, last_safe: kin, driver: None }));
+        let e = self.world.spawn((NetId(id), Vehicle::new(spec, kin))).id();
+        self.vehicles.insert(id, e);
         id
+    }
+
+    fn despawn_vehicle(&mut self, id: EntityId) {
+        if let Some(e) = self.vehicles.remove(&id) {
+            self.world.resource_mut::<Physics>().0.remove_vehicle(id);
+            self.world.despawn(e);
+            self.removed.push(id);
+        }
+    }
+
+    /// Start AI traffic on `net` with `target` cars.
+    pub fn enable_traffic(
+        &mut self,
+        net: &game_protocol::TrafficNetwork,
+        target: usize,
+        seed: u64,
+    ) -> Result<(), NetworkError> {
+        let network = Arc::new(Network::new(net)?);
+        self.traffic =
+            Some(TrafficSim { traffic: Traffic::new(network, seed), target, cars: HashMap::new(), next_key: 1 });
+        let mut attempts = 0;
+        while self.traffic_count() < target && attempts < target * 30 {
+            attempts += 1;
+            self.try_spawn_car(true);
+        }
+        Ok(())
+    }
+
+    /// Diagnostics for cars waiting longer than `secs` (debugging aid).
+    pub fn explain_waiting(&mut self, secs: f32) -> Vec<String> {
+        let t_ms = u64::from(self.tick) * 1000 / u64::from(self.tick_hz);
+        let Some(ts) = self.traffic.as_mut() else { return Vec::new() };
+        let keys: Vec<u64> = ts.traffic.cars().iter().filter(|c| c.waiting > secs).map(|c| c.key).collect();
+        keys.into_iter().map(|k| ts.traffic.explain(k, t_ms)).collect()
+    }
+
+    pub fn traffic_count(&self) -> usize {
+        self.traffic.as_ref().map_or(0, |t| t.traffic.len())
+    }
+
+    /// Entity ids of AI-driven vehicles.
+    pub fn ai_vehicle_ids(&self) -> Vec<EntityId> {
+        let mut ids: Vec<EntityId> =
+            self.traffic.as_ref().map(|t| t.cars.values().copied().collect()).unwrap_or_default();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Positions of players (their vehicle's while driving).
+    fn player_positions(&mut self) -> Vec<Vec3> {
+        self.world.query::<&Kinematics>().iter(&self.world).map(|k| k.0.position).collect()
+    }
+
+    /// Place one AI car: at a map-edge source lane or, at start-up or 40 %
+    /// of the time, on any lane out of sight of players.
+    fn try_spawn_car(&mut self, initial: bool) -> bool {
+        let players = self.player_positions();
+        let Some(mut ts) = self.traffic.take() else { return false };
+        let placed = (|| {
+            let rng = ts.traffic.rng();
+            let roll: f32 = rng.gen();
+            let model = if roll < 0.5 {
+                VehicleModel::Cng
+            } else if roll < 0.9 {
+                VehicleModel::Car
+            } else {
+                VehicleModel::Bus
+            };
+            let use_source = !initial && rng.gen_bool(0.6);
+            let spec = game_vehicle::spec(model);
+            let cs = CarSpec::from_spec(&spec);
+            let bus = model == VehicleModel::Bus;
+            let net = ts.traffic.net.clone();
+            let (lane, s, min_dist) = if use_source {
+                let sources: Vec<usize> = net
+                    .lanes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| {
+                        l.source && l.junction.is_none() && (!bus || l.major) && l.length > cs.half_len * 2.0 + 4.0
+                    })
+                    .map(|(i, _)| i)
+                    .collect();
+                if sources.is_empty() {
+                    return None;
+                }
+                let lane = sources[ts.traffic.rng().gen_range(0..sources.len())];
+                (lane, cs.half_len + 1.0, 30.0)
+            } else {
+                let weights = ts.traffic.spawn_weights(bus);
+                let total: f32 = weights.iter().map(|w| w.1).sum();
+                if total <= 0.0 {
+                    return None;
+                }
+                let mut pick = ts.traffic.rng().gen_range(0.0..total);
+                let mut lane = weights[0].0;
+                for (l, w) in &weights {
+                    if pick < *w {
+                        lane = *l;
+                        break;
+                    }
+                    pick -= w;
+                }
+                let len = net.lanes[lane].length;
+                let (lo, hi) = (cs.half_len + 2.0, len - cs.half_len - 2.0);
+                if hi <= lo {
+                    return None;
+                }
+                (lane, ts.traffic.rng().gen_range(lo..hi), if initial { 8.0 } else { 70.0 })
+            };
+            if !ts.traffic.lane_clear(lane, s, &cs) {
+                return None;
+            }
+            let (p, _) = net.at(lane, s);
+            if players.iter().any(|q| (q.x - p[0]).hypot(q.z - p[1]) < min_dist) {
+                return None;
+            }
+            Some((model, spec, cs, lane, s))
+        })();
+        let ok = if let Some((_, spec, cs, lane, s)) = placed {
+            let key = ts.next_key;
+            ts.next_key += 1;
+            let pose = ts.traffic.spawn(key, cs, lane, s);
+            let pos = Vec3::new(pose.x, 0.0, pose.z);
+            let id = self.spawn_vehicle(spec, pos, pose.yaw);
+            if self.world.resource::<Physics>().0.vehicle_pose_clear(id, pos, pose.yaw, &[]) {
+                if let Some(&e) = self.vehicles.get(&id) {
+                    if let Some(mut v) = self.world.get_mut::<Vehicle>(e) {
+                        v.ai = Some(key);
+                        v.kin.speed = pose.speed;
+                        v.last_safe = v.kin;
+                    }
+                }
+                ts.cars.insert(key, id);
+                true
+            } else {
+                ts.traffic.remove(key);
+                // Never sent to anyone: drop it without a removal notice.
+                if let Some(e) = self.vehicles.remove(&id) {
+                    self.world.resource_mut::<Physics>().0.remove_vehicle(id);
+                    self.world.despawn(e);
+                }
+                false
+            }
+        } else {
+            false
+        };
+        self.traffic = Some(ts);
+        ok
+    }
+
+    fn step_traffic(&mut self) {
+        let dt = self.world.resource::<FixedDt>().0;
+        // Former AI cars: forget hijacked keys, count abandonment time.
+        let hijacked = std::mem::take(&mut self.world.resource_mut::<Hijacked>().0);
+        if let Some(ts) = self.traffic.as_mut() {
+            for key in hijacked {
+                ts.traffic.remove(key);
+                ts.cars.remove(&key);
+            }
+        }
+        let players = self.player_positions();
+        let nobody_near = |p: Vec3| players.iter().all(|q| (q.x - p.x).hypot(q.z - p.z) > NOBODY_WITHIN);
+        let mut expired = Vec::new();
+        for (id, mut v) in self.world.query::<(&NetId, &mut Vehicle)>().iter_mut(&mut self.world) {
+            if let Some(t) = v.abandoned {
+                let alone = v.driver.is_none() && nobody_near(v.kin.position);
+                let t = if alone { t + dt } else { 0.0 };
+                v.abandoned = Some(t);
+                if t > ABANDONED_REMOVE_S {
+                    expired.push(id.0);
+                }
+            }
+        }
+        for id in expired {
+            self.despawn_vehicle(id);
+        }
+
+        let Some(mut ts) = self.traffic.take() else { return };
+        let movement = self.world.resource::<Movement>().0.clone();
+        let mut obstacles: Vec<Obstacle> = self
+            .world
+            .query::<(&Kinematics, &Seat)>()
+            .iter(&self.world)
+            .filter(|(_, seat)| seat.0.is_none())
+            .map(|(k, _)| Obstacle { x: k.0.position.x, z: k.0.position.z, radius: movement.capsule_radius })
+            .collect();
+        for v in self.world.query::<&Vehicle>().iter(&self.world) {
+            if v.ai.is_none() {
+                let (r, half) = capsule(&v.spec);
+                let (fx, fz) = v.kin.forward();
+                for k in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+                    obstacles.push(Obstacle {
+                        x: v.kin.position.x + fx * half * k,
+                        z: v.kin.position.z + fz * half * k,
+                        radius: r,
+                    });
+                }
+            }
+        }
+        let t_ms = u64::from(self.tick) * 1000 / u64::from(self.tick_hz);
+        let ai_ids: Vec<EntityId> = ts.cars.values().copied().collect();
+        let out = ts.traffic.step(dt, t_ms, &obstacles);
+        // Check every proposed pose against players and player vehicles
+        // (which do not move during this phase), then move all bodies at once.
+        let mut moves: Vec<(u32, Vec3, f32)> = Vec::with_capacity(out.moved.len());
+        for (key, pose) in out.moved {
+            let Some(&id) = ts.cars.get(&key) else { continue };
+            let Some(&e) = self.vehicles.get(&id) else { continue };
+            let pos = Vec3::new(pose.x, 0.0, pose.z);
+            let clear = self.world.resource::<Physics>().0.vehicle_pose_clear(id, pos, pose.yaw, &ai_ids);
+            let pose = if clear { pose } else { ts.traffic.reject(key).unwrap_or(pose) };
+            let pos = Vec3::new(pose.x, 0.0, pose.z);
+            moves.push((id, pos, pose.yaw));
+            if let Some(mut v) = self.world.get_mut::<Vehicle>(e) {
+                v.kin = VehicleKinematics { position: pos, yaw: pose.yaw, speed: pose.speed, steer: pose.steer };
+                v.last_safe = v.kin;
+                v.brake = pose.brake;
+                v.indicator = pose.indicator;
+            }
+        }
+        self.world.resource_mut::<Physics>().0.set_vehicle_poses(&moves);
+        let mut gone: Vec<u64> = out.left_map;
+        for c in ts.traffic.cars() {
+            let p = Vec3::new(c.pose.x, 0.0, c.pose.z);
+            if c.waiting > STUCK_REMOVE_S && nobody_near(p) {
+                gone.push(c.key);
+            }
+        }
+        let mut despawn = Vec::new();
+        for key in gone {
+            ts.traffic.remove(key);
+            if let Some(id) = ts.cars.remove(&key) {
+                despawn.push(id);
+            }
+        }
+        let (count, target) = (ts.traffic.len(), ts.target);
+        self.traffic = Some(ts);
+        for id in despawn {
+            self.despawn_vehicle(id);
+        }
+        if count < target && self.tick.is_multiple_of(10) {
+            self.try_spawn_car(false);
+        }
     }
 
     pub fn tick(&self) -> u32 {
@@ -441,6 +739,7 @@ impl Simulation {
 
     pub fn step(&mut self) {
         self.schedule.run(&mut self.world);
+        self.step_traffic();
         self.tick = self.tick.wrapping_add(1);
     }
 
@@ -471,6 +770,9 @@ impl Simulation {
                 driver: v.driver,
                 steer: v.kin.steer,
                 speed: v.kin.speed,
+                ai: v.ai.is_some(),
+                brake: v.brake,
+                indicator: v.indicator,
             }),
             seat: None,
             name: None,
@@ -611,6 +913,85 @@ mod tests {
         *seq += 1;
         s.push_input(p, Input { seq: *seq, interact: false, ..base });
         s.step();
+    }
+
+    /// One straight northbound lane through the test yard past the west spawn.
+    fn yard_lane() -> game_protocol::TrafficNetwork {
+        game_protocol::TrafficNetwork {
+            format_version: 1,
+            lanes: vec![game_protocol::TrafficLane {
+                id: 0,
+                points: vec![[-4.0, 45.0], [-4.0, 8.0]],
+                speed_limit: 8.0,
+                major: true,
+                next: vec![],
+                junction: None,
+                turn: None,
+                phase: None,
+                conflicts: vec![],
+                yields_to: vec![],
+                sink: true,
+                source: true,
+            }],
+            junctions: vec![],
+        }
+    }
+
+    #[test]
+    fn traffic_stops_for_a_player_who_can_then_take_the_car() {
+        let mut s = sim();
+        let a = s.spawn_player();
+        let start = s.player_state(a.player).unwrap().position;
+        assert!((start.x + 4.0).abs() < 0.5, "west spawn is on the lane: {start:?}");
+        s.enable_traffic(&yard_lane(), 1, 3).unwrap();
+        assert_eq!(s.traffic_count(), 1);
+        let car = s.ai_vehicle_ids()[0];
+        for _ in 0..30 * 12 {
+            s.step();
+        }
+        let (k, driver) = s.vehicle_state(car).unwrap();
+        assert_eq!(driver, None);
+        assert!(k.speed.abs() < 0.1, "car waits for the player: {k:?}");
+        let gap = k.position.z - start.z;
+        assert!(gap > 2.1 + 0.35 + 0.5 && gap < 9.0, "stopped {gap} m short of the player");
+        let snap = s.entity_states();
+        let info = snap.iter().find(|e| e.id == car).unwrap().vehicle.unwrap();
+        assert!(info.ai && info.brake);
+
+        // Walk up to it and take it.
+        let mut seq = 0;
+        walk_to(&mut s, a.player, k.position, &mut seq);
+        press(&mut s, a.player, &mut seq, Input::default());
+        assert_eq!(s.seat_of(a.player), Some(car), "player took the AI car");
+        assert_eq!(s.traffic_count(), 0, "it is no longer traffic");
+        let info = s.entity_states().into_iter().find(|e| e.id == car).unwrap().vehicle.unwrap();
+        assert!(!info.ai && info.driver == Some(a.entity));
+        // Drive it away (reverse, since a wall is ahead of the lane end).
+        for _ in 0..30 {
+            seq += 1;
+            s.push_input(a.player, Input { seq, move_z: -1.0, ..Input::default() });
+            s.step();
+        }
+        assert!(s.vehicle_state(car).unwrap().0.speed < -0.5, "drives under player control");
+        // Traffic tops itself back up (the spawn is away from the player).
+        assert!(s.ai_vehicle_ids().iter().all(|id| *id != car));
+    }
+
+    #[test]
+    fn moving_traffic_cannot_be_boarded_and_leaves_at_sinks() {
+        let mut s = sim();
+        s.enable_traffic(&yard_lane(), 1, 9).unwrap();
+        let car = s.ai_vehicle_ids()[0];
+        let mut left = false;
+        for _ in 0..30 * 20 {
+            s.step();
+            if s.take_removed().contains(&car) {
+                left = true;
+                break;
+            }
+        }
+        assert!(left, "car drove off the end of the sink lane and was removed");
+        assert!(s.vehicle_state(car).is_none());
     }
 
     #[test]

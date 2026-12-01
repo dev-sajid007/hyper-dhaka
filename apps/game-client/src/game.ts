@@ -31,7 +31,8 @@ import { floorHeight, fromServer, wrapAngle, yawOfQuat, type CollisionPrism } fr
 import { Predictor } from "./player/prediction";
 import type { HudStore } from "./ui/hudStore";
 import { Nameplates } from "./ui/nameplates";
-import { fetchManifest, MapStreamer } from "./world/mapStream";
+import { SignalHeads } from "./traffic/signals";
+import { fetchManifest, fetchTraffic, MapStreamer } from "./world/mapStream";
 import { CASTER_LAYERS, fetchAssetIndex, layerOf } from "./world/materials";
 import { createWorldScene } from "./world/scene";
 import { capsuleOf, vehicleStateOf, type VehicleFootprint, type VehicleState } from "./vehicle/drive";
@@ -127,8 +128,15 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
   const footRadius = config.movement.capsuleRadius + config.movement.controllerOffset;
 
   let streamer: MapStreamer | null = null;
+  let signals: SignalHeads | null = null;
   if (config.world.map) {
     const { manifest, base } = await fetchManifest(settings.apiBase, config.world.map);
+    // Signals are decoration plus timing: a failed fetch must not stop the game.
+    fetchTraffic(manifest, base)
+      .then((net) => {
+        if (net) signals = new SignalHeads(scene, shadows, net.junctions);
+      })
+      .catch((err: unknown) => console.warn("traffic network unavailable", err));
     streamer = new MapStreamer(scene, manifest, base, {
       material: (name) => materials.forMesh(name),
       meshes: (meshes, added) => {
@@ -401,6 +409,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     let bestD = ENTER_RADIUS;
     for (const v of vehicles.values()) {
       if (v.info.driver != null) continue;
+      // Moving traffic cannot be boarded (mirrors the server rule).
+      if (v.info.ai && Math.abs(v.info.speed) > EXIT_MAX_SPEED) continue;
       const d = Math.hypot(v.latest.position.x - predictor.state.x, v.latest.position.z - predictor.state.z);
       if (d <= bestD) {
         bestD = d;
@@ -497,7 +507,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
       const s = serverNow !== null ? v.buffer.sample(serverNow - interpDelayMs) : null;
       if (!s) continue;
       v.mesh.update(s.position.x, s.position.z, yawOfQuat(s.rotation), v.info.steer, v.info.speed, frameDt);
+      v.mesh.setLights(v.info.brake ?? false, v.info.indicator ?? 0, now);
     }
+    // Lights follow the (interpolated) server clock everyone shares.
+    if (signals && serverNow !== null) signals.update(serverNow - interpDelayMs);
     nameplates.begin();
     if (serverNow !== null) {
       for (const [id, r] of remotes) {
@@ -541,7 +554,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
       return { prompt, speedKmh: kmh };
     }
     const near = nearbyVehicle();
-    return { prompt: near ? `E — Drive ${modelLabel(near.info.model)}` : null, speedKmh: null };
+    const verb = near?.info.ai ? "Take" : "Drive";
+    return { prompt: near ? `E — ${verb} ${modelLabel(near.info.model)}` : null, speedKmh: null };
   }
 
   const onResize = () => engine.resize();
@@ -600,6 +614,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     get driving() {
       return vehiclePredictor?.state ?? null;
     },
+    get signals() {
+      return signals ? { heads: signals.count, shown: signals.shown() } : null;
+    },
+    get traffic() {
+      return [...vehicles.values()].filter((v) => v.info.ai).length;
+    },
   };
 
   return () => {
@@ -609,6 +629,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     connection.close();
     nameplates.clear();
     streamer?.dispose();
+    signals?.dispose();
     shadows.dispose();
     controls.dispose();
     engine.dispose();

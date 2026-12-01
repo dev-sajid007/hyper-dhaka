@@ -37,11 +37,26 @@ pub fn spec(model: VehicleModel) -> VehicleSpec {
             steer_max: 0.7,
             steer_rate: 3.0,
         },
+        VehicleModel::Bus => VehicleSpec {
+            model,
+            length: 10.5,
+            width: 2.5,
+            height: 3.1,
+            wheelbase: 5.6,
+            max_speed: 12.5, // 45 km/h
+            max_reverse: 2.5,
+            acceleration: 1.6,
+            brake: 6.0,
+            drag: 0.9,
+            handbrake: 7.0,
+            steer_max: 0.55,
+            steer_rate: 1.8,
+        },
     }
 }
 
 pub fn all_specs() -> Vec<VehicleSpec> {
-    vec![spec(VehicleModel::Car), spec(VehicleModel::Cng)]
+    vec![spec(VehicleModel::Car), spec(VehicleModel::Cng), spec(VehicleModel::Bus)]
 }
 
 /// Collision capsule: radius (half the width) and half-length of the

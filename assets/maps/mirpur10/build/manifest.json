@@ -1,5 +1,5 @@
 {
-  "formatVersion": 2,
+  "formatVersion": 3,
   "name": "mirpur10",
   "attribution": "© OpenStreetMap contributors",
   "license": "ODbL-1.0 (map data); see assets/maps/mirpur10/LICENSE.md",
@@ -33,24 +33,6 @@
     {
       "model": "car",
       "position": {
-        "x": -15.81,
-        "y": 0.0,
-        "z": -29.47
-      },
-      "yaw": 0.23
-    },
-    {
-      "model": "cng",
-      "position": {
-        "x": -19.71,
-        "y": 0.0,
-        "z": -46.07
-      },
-      "yaw": 0.23
-    },
-    {
-      "model": "car",
-      "position": {
         "x": -4.17,
         "y": 0.0,
         "z": -40.86
@@ -60,39 +42,58 @@
     {
       "model": "cng",
       "position": {
-        "x": -27.7,
+        "x": -13.16,
         "y": 0.0,
-        "z": -56.44
+        "z": -53.87
       },
-      "yaw": -2.91
+      "yaw": -2.89
     },
     {
       "model": "car",
       "position": {
-        "x": -7.94,
+        "x": -10.67,
         "y": 0.0,
-        "z": -55.24
+        "z": -66.19
       },
-      "yaw": 0.26
+      "yaw": 0.24
     },
     {
       "model": "cng",
       "position": {
-        "x": -15.91,
+        "x": 25.21,
         "y": 0.0,
-        "z": -64.9
+        "z": -18.67
+      },
+      "yaw": 1.82
+    },
+    {
+      "model": "car",
+      "position": {
+        "x": -31.97,
+        "y": 0.0,
+        "z": -4.36
+      },
+      "yaw": 1.87
+    },
+    {
+      "model": "cng",
+      "position": {
+        "x": -18.74,
+        "y": 0.0,
+        "z": -76.38
       },
       "yaw": -2.9
     }
   ],
+  "traffic": "traffic.2030c44a.json",
   "chunks": [
     {
       "x": -2,
       "z": -2,
       "render": "chunk_-2_-2.e0d4ac23.glb",
       "renderSha256": "e0d4ac233545f607543721860f8dd4b30e73506391116e9938e8dce74ce25f14",
-      "collision": "chunk_-2_-2.a7cb2404.collision.json",
-      "collisionSha256": "a7cb24049f06f15af4649b503bc0453866bbf9a2c7b44c037eb417401576d437",
+      "collision": "chunk_-2_-2.b84431ba.collision.json",
+      "collisionSha256": "b84431bafbc8fabb1f6ba77f4063744a1acb43e172a6f47778ffcd304d89acc8",
       "triangles": 5823,
       "lod1": "chunk_-2_-2.0b20a28d.lod1.glb",
       "lod1Sha256": "0b20a28d2b5692c803112de3d494ce703f305b5cfc94ea54c88359fbdf1f6d05",
@@ -101,10 +102,10 @@
     {
       "x": -1,
       "z": -2,
-      "render": "chunk_-1_-2.c878c25e.glb",
-      "renderSha256": "c878c25ee95069a0fa8d9101db3a46ede88683a6f5f28286bdbd22a904464f4d",
-      "collision": "chunk_-1_-2.2a9d28e0.collision.json",
-      "collisionSha256": "2a9d28e02a5ff062251a1ac7c4d912d9e70ee009fd62f597a8204dc5f0fc2d20",
+      "render": "chunk_-1_-2.326b37fe.glb",
+      "renderSha256": "326b37fe6f0b17013c49ef747130b46728ec0f5c87106ef5be82b991fdf1d914",
+      "collision": "chunk_-1_-2.6072c724.collision.json",
+      "collisionSha256": "6072c724bf8aa470d42e828a1432d7613ee366c281ad3eca2b5333332f52fb0e",
       "triangles": 4377,
       "lod1": "chunk_-1_-2.1582ecec.lod1.glb",
       "lod1Sha256": "1582ececbbdc9446d3c25994985895bd4b46b4d76733042c9920cb65bb6dada5",
@@ -115,8 +116,8 @@
       "z": -2,
       "render": "chunk_0_-2.5317f7e3.glb",
       "renderSha256": "5317f7e371b963cf319b531748d07bd9540dc27a486300e01cc9266bce27fe0c",
-      "collision": "chunk_0_-2.535a8fe2.collision.json",
-      "collisionSha256": "535a8fe24fa5a67d5044224de61c0bf07215fce5731b8f2f2aa0f2b092b78fda",
+      "collision": "chunk_0_-2.c86b195d.collision.json",
+      "collisionSha256": "c86b195d1bec4b935d530ec3418f58bc57e15af252fd52cd9c8bab794f8c4623",
       "triangles": 3010,
       "lod1": "chunk_0_-2.7ed5b4d0.lod1.glb",
       "lod1Sha256": "7ed5b4d070a36ec24b934d9dc4bac2bd310e8a18d020f6b8eadfeb0b660dd005",
@@ -127,8 +128,8 @@
       "z": -2,
       "render": "chunk_1_-2.85b534fa.glb",
       "renderSha256": "85b534fa95cf3fb53057e773a7674f44bb655cd75efd1e8630af6c2568a49ecf",
-      "collision": "chunk_1_-2.aa177161.collision.json",
-      "collisionSha256": "aa1771614eefb3474323e98a6a84ca9108b6d2a1e36e8a26f75e2b49847dc80e",
+      "collision": "chunk_1_-2.8df42adb.collision.json",
+      "collisionSha256": "8df42adb604d12bec07e2ba98ca1730f6aec6fa7e1d2ef6ca49ad589633c7821",
       "triangles": 6067,
       "lod1": "chunk_1_-2.daf26830.lod1.glb",
       "lod1Sha256": "daf268306d98ce4600b497f899c76a01e609971ab1da0616a28bcd3bf02564c9",
@@ -139,8 +140,8 @@
       "z": -1,
       "render": "chunk_-2_-1.9abf3180.glb",
       "renderSha256": "9abf31801300a601d8484a42c57ea1cbde5a7da6f83d3ef0bd0b4f5a404a6ad3",
-      "collision": "chunk_-2_-1.8b83e5c0.collision.json",
-      "collisionSha256": "8b83e5c0057fe7c2a05fcc5e7ce3d9dc6c2d66483c5b1a811db1be2e9fdbf6e8",
+      "collision": "chunk_-2_-1.8e2771c7.collision.json",
+      "collisionSha256": "8e2771c73f14768bec4a679530c0bdbc3417c93cdbadc3bebff084a2d7ffad48",
       "triangles": 4418,
       "lod1": "chunk_-2_-1.8cd67cb7.lod1.glb",
       "lod1Sha256": "8cd67cb7d26ec2dddd6e977a52dfba34b434163e1f7b4adaa56fdb34095f3bae",
@@ -149,11 +150,11 @@
     {
       "x": -1,
       "z": -1,
-      "render": "chunk_-1_-1.57630bc6.glb",
-      "renderSha256": "57630bc6561bb01d8982cf628808ba9d97cd5ea43f1cd51787fed4f048568712",
-      "collision": "chunk_-1_-1.2af68624.collision.json",
-      "collisionSha256": "2af68624dd0ecb3d7283385fec373e56979f24578efb25df25a17b1acfbe6189",
-      "triangles": 3228,
+      "render": "chunk_-1_-1.a7fa4318.glb",
+      "renderSha256": "a7fa431883d96cff07c9c7fabd808b8382ff09ee406b9f4fd84b808aa7ca4b92",
+      "collision": "chunk_-1_-1.ed88b2e2.collision.json",
+      "collisionSha256": "ed88b2e2c4f88d365e89de70f09d983fdcd99ed63cc0fcd9e007125a2f1da0d2",
+      "triangles": 3231,
       "lod1": "chunk_-1_-1.191cc8d2.lod1.glb",
       "lod1Sha256": "191cc8d2c56567902c7b58ba90c638c1eddd9cab49680405d8b797cc56d3bade",
       "lod1Triangles": 1714
@@ -161,11 +162,11 @@
     {
       "x": 0,
       "z": -1,
-      "render": "chunk_0_-1.c5a492ae.glb",
-      "renderSha256": "c5a492aee3c9e54d773d8bf441046b8f323d26d462d94747d8f6215175a8686d",
-      "collision": "chunk_0_-1.90ece539.collision.json",
-      "collisionSha256": "90ece539a93c9e6170f0c0ab3b26618ed934c7b4be4eb58fcb583b8617a1d26a",
-      "triangles": 2214,
+      "render": "chunk_0_-1.babc4681.glb",
+      "renderSha256": "babc4681791d7fe3d663e6e055bc392d5e5a1e841fabaad2de6060ab19e14f74",
+      "collision": "chunk_0_-1.b483046b.collision.json",
+      "collisionSha256": "b483046b8d6529e48141404dec152a9855f3a5cbbba4b84e77ecb825dc514abd",
+      "triangles": 2212,
       "lod1": "chunk_0_-1.1b97a0e3.lod1.glb",
       "lod1Sha256": "1b97a0e3baf30bfd2eb826ff3616aba90ba5fd1766034302f44437ed02c3a44a",
       "lod1Triangles": 689
@@ -173,11 +174,11 @@
     {
       "x": 1,
       "z": -1,
-      "render": "chunk_1_-1.0c00a21d.glb",
-      "renderSha256": "0c00a21dc9259efb62d977258c0f6525fa927d79b77b3d784fc73ae03d7d4ea3",
-      "collision": "chunk_1_-1.38f6d23b.collision.json",
-      "collisionSha256": "38f6d23bfae129c226f7ba5309bb9c5fc3e6f0a960d750952ab48f2dbacf07a4",
-      "triangles": 3011,
+      "render": "chunk_1_-1.977bab39.glb",
+      "renderSha256": "977bab3998525aa1579f61a45af3d7c1fa52bd402f90d5ebe63ac123d41c6329",
+      "collision": "chunk_1_-1.8ba4eed7.collision.json",
+      "collisionSha256": "8ba4eed7761162b47683178229822c93d030d435fde4b1e754d4386836f02d15",
+      "triangles": 3007,
       "lod1": "chunk_1_-1.612dbacc.lod1.glb",
       "lod1Sha256": "612dbacc70d6a082442720f54ffb42a6ce72a63384823d9312ac710191d3e926",
       "lod1Triangles": 723
@@ -185,11 +186,11 @@
     {
       "x": -2,
       "z": 0,
-      "render": "chunk_-2_0.339ec144.glb",
-      "renderSha256": "339ec1440e4677b0974a213993af30b3146035f1f6e194abf56954c7c8d05b7a",
-      "collision": "chunk_-2_0.5a3fd7c3.collision.json",
-      "collisionSha256": "5a3fd7c3d8f52cd6fa72e970c90e0314ec69d1e98e2044a442d3a01f4a126a7b",
-      "triangles": 3065,
+      "render": "chunk_-2_0.02280e06.glb",
+      "renderSha256": "02280e063b5384494f862455640af0fd0d0d82e7a6c272cc5548a30e2f983fdf",
+      "collision": "chunk_-2_0.bf13e14d.collision.json",
+      "collisionSha256": "bf13e14de8d5291a7288657a683feb44e64a45c879d341e059fb8efe9192522c",
+      "triangles": 3066,
       "lod1": "chunk_-2_0.ed5d7e48.lod1.glb",
       "lod1Sha256": "ed5d7e48792b4c5841f0b099712296b729cb825bd09a8420da4a1690031f8ed0",
       "lod1Triangles": 957
@@ -197,11 +198,11 @@
     {
       "x": -1,
       "z": 0,
-      "render": "chunk_-1_0.45e03413.glb",
-      "renderSha256": "45e03413f7c51fc6806c22cc0044d7051b97a20f35a1a0983139e8d416b149fa",
-      "collision": "chunk_-1_0.f43553d3.collision.json",
-      "collisionSha256": "f43553d301d2918a3686a9d2efeb32ee25f0526a2fa4b5c0925630f70e6ddf1e",
-      "triangles": 2880,
+      "render": "chunk_-1_0.7d21556b.glb",
+      "renderSha256": "7d21556b596a3055075518af539688a2ac24969f740f9e8b4d89a7203701f208",
+      "collision": "chunk_-1_0.c95882c5.collision.json",
+      "collisionSha256": "c95882c504320315470a547402c945ecdb6a4e091f6c1bf18711dc42f020a6a2",
+      "triangles": 2876,
       "lod1": "chunk_-1_0.e4ad15fc.lod1.glb",
       "lod1Sha256": "e4ad15fc965c325257efa7114790afde81e62b1b561dc9dca7e4a6d6ac6dfb50",
       "lod1Triangles": 939
@@ -209,11 +210,11 @@
     {
       "x": 0,
       "z": 0,
-      "render": "chunk_0_0.be7e070c.glb",
-      "renderSha256": "be7e070cc3c217da5a0a3334de2a28548d5f42311855c3fdcdaf2fe986395b75",
-      "collision": "chunk_0_0.9f5125e4.collision.json",
-      "collisionSha256": "9f5125e45f66ffb2246b4d55c60494d141a73f2e27b1a3948946b7484edeca4e",
-      "triangles": 5023,
+      "render": "chunk_0_0.05726a72.glb",
+      "renderSha256": "05726a726f911944da257670ebb319b64c6e604c4fd3d334678fea63ddf1d31a",
+      "collision": "chunk_0_0.ed3f7549.collision.json",
+      "collisionSha256": "ed3f7549ce508ee19b34e9efebe9322c6f386dc5d350deba83167ec58e686604",
+      "triangles": 5025,
       "lod1": "chunk_0_0.8bca9eb0.lod1.glb",
       "lod1Sha256": "8bca9eb0c8c631f0417bccbbdc7138895979fadb64991d627b7dd4779a99f5f1",
       "lod1Triangles": 2406
@@ -221,11 +222,11 @@
     {
       "x": 1,
       "z": 0,
-      "render": "chunk_1_0.47336537.glb",
-      "renderSha256": "473365371ca211c672b9b50bc2210ddfa9da63f021beb8c0b84059ca4152976e",
-      "collision": "chunk_1_0.caba35c7.collision.json",
-      "collisionSha256": "caba35c7876108772b220cab8406ad5d7e9e696043c7cce78ddb34630354124c",
-      "triangles": 4213,
+      "render": "chunk_1_0.654d0746.glb",
+      "renderSha256": "654d074678c6e1a40021e214a6f0863c5778f31b2358e88689ac2b79b4e63b2b",
+      "collision": "chunk_1_0.e71b0c7f.collision.json",
+      "collisionSha256": "e71b0c7fbf5bdb575b98ae5529394137c7982dd97886ffe387a0bde26836d056",
+      "triangles": 4217,
       "lod1": "chunk_1_0.a46c0638.lod1.glb",
       "lod1Sha256": "a46c063876e16c2ca8436ab4537b5af4069702dd66e6e97a06d9849a4ac5d04d",
       "lod1Triangles": 810
@@ -235,8 +236,8 @@
       "z": 1,
       "render": "chunk_-2_1.9513a13b.glb",
       "renderSha256": "9513a13b869a9de405593c2b51b664d7241439afb68aa3397f4f53f3f01bd26e",
-      "collision": "chunk_-2_1.241ce4e2.collision.json",
-      "collisionSha256": "241ce4e2f715a8bc9a2e4c3b5001f9edbbd89b4f8bbf5343ce0c5a9de21621b7",
+      "collision": "chunk_-2_1.18067cd9.collision.json",
+      "collisionSha256": "18067cd97e0bf6b0411e8fb7ea787f3ef52f06436c7be4c9d800abb27ed3e89b",
       "triangles": 3118,
       "lod1": "chunk_-2_1.fcf15683.lod1.glb",
       "lod1Sha256": "fcf15683ea95a7804bd491f5e7da69cbfbe00570caa6aec0f202469fa7464594",
@@ -247,8 +248,8 @@
       "z": 1,
       "render": "chunk_-1_1.3520e187.glb",
       "renderSha256": "3520e187c42acd5cc238ecc06889061c0b4ebc8d3c005461e94bfa1951a09548",
-      "collision": "chunk_-1_1.060211ec.collision.json",
-      "collisionSha256": "060211ec69e5decd860ff34cbbb2c0ed6262be78a5ac2b5fbe3e818675b67d2a",
+      "collision": "chunk_-1_1.06efea97.collision.json",
+      "collisionSha256": "06efea972fdfa7e9672a36e7046fe13059f9141aea679bc3842deee43e7f6cd1",
       "triangles": 3182,
       "lod1": "chunk_-1_1.205ea9fa.lod1.glb",
       "lod1Sha256": "205ea9fab941fa2a8db3d290f17c13b155bebd35aa5ac6440f180953f6430afb",
@@ -257,10 +258,10 @@
     {
       "x": 0,
       "z": 1,
-      "render": "chunk_0_1.2ca09025.glb",
-      "renderSha256": "2ca09025d1848693175f4e1f721c49684fcb6abc1bf704a435a60207ac4314c1",
-      "collision": "chunk_0_1.dbcffc72.collision.json",
-      "collisionSha256": "dbcffc722f032bbd44558a6fb81dcd4af6b42d7f185a2cbfcecdb4e9e14affcc",
+      "render": "chunk_0_1.f2f7b9fe.glb",
+      "renderSha256": "f2f7b9fe3c6a0f1f7103de92d0542450080dddba09f9d62abeb50ba0bc5ac68f",
+      "collision": "chunk_0_1.cd060a82.collision.json",
+      "collisionSha256": "cd060a82dc6f681a5bc88f08a3d61efcf8932a9d3255b0c786e5dfe056102195",
       "triangles": 5421,
       "lod1": "chunk_0_1.2fe704e6.lod1.glb",
       "lod1Sha256": "2fe704e6477db6ecb2e3aef7b22a13613ac126934ea86b789b31491ec8c70509",
@@ -271,8 +272,8 @@
       "z": 1,
       "render": "chunk_1_1.e13c11fd.glb",
       "renderSha256": "e13c11fdb23bd2ed2c0157e16b34b24b9621332c97a0f850317384b1a3506dc7",
-      "collision": "chunk_1_1.74e0f41b.collision.json",
-      "collisionSha256": "74e0f41bd4820d784fe8cec77863d682b80cad960cf73e73ad6ac5f2fa1e76af",
+      "collision": "chunk_1_1.d82644e1.collision.json",
+      "collisionSha256": "d82644e147ccfad2d067727416a463ae68c7b90d35051a48c0cb5111030a3497",
       "triangles": 4475,
       "lod1": "chunk_1_1.4aef2867.lod1.glb",
       "lod1Sha256": "4aef2867e58b0669b9bc043da25fb618547cede8c87827d9a6cdf79647f52e9b",

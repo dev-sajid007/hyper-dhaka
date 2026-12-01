@@ -8,6 +8,7 @@
 pub mod district;
 pub mod export;
 pub mod glb;
+pub mod lanes;
 pub mod mesh;
 pub mod osm;
 pub mod proj;

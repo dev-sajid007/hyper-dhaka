@@ -798,8 +798,10 @@ dependencies = [
  "game-physics",
  "game-player",
  "game-protocol",
+ "game-traffic",
  "game-vehicle",
  "game-world",
+ "rand 0.8.8",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -810,6 +812,7 @@ name = "game-gis"
 version = "0.1.0"
 dependencies = [
  "game-protocol",
+ "game-traffic",
  "game-world",
  "serde",
  "serde_json",
@@ -907,6 +910,15 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "game-traffic"
+version = "0.1.0"
+dependencies = [
+ "game-protocol",
+ "rand 0.8.8",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

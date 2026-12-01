@@ -14,6 +14,8 @@ pub enum VehicleModel {
     Car,
     /// CNG auto-rickshaw (three-wheeler).
     Cng,
+    /// City bus.
+    Bus,
 }
 
 /// Handling and size of a vehicle model. Shared by the server simulation and
@@ -70,4 +72,13 @@ pub struct VehicleInfo {
     pub steer: f32,
     /// Signed speed along the facing direction (m/s).
     pub speed: f32,
+    /// Driven by the traffic simulation.
+    #[serde(default)]
+    pub ai: bool,
+    /// Brake lights on.
+    #[serde(default)]
+    pub brake: bool,
+    /// Turn indicator: −1 left, 0 off, 1 right.
+    #[serde(default)]
+    pub indicator: i8,
 }

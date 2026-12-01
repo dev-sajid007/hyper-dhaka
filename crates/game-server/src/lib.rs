@@ -70,6 +70,7 @@ impl Server {
     pub async fn bind(config: ServerConfig) -> Result<Self, StartError> {
         config.validate()?;
         let movement = game_player::default_movement();
+        let mut traffic = None;
         let (world, map_dir) = match &config.world {
             WorldChoice::TestYard => (game_world::test_map(), None),
             WorldChoice::Map(name) => {
@@ -82,6 +83,7 @@ impl Server {
                     osm = %map.manifest.source.osm_timestamp,
                     "loaded map"
                 );
+                traffic = map.traffic.clone().map(Arc::new);
                 (map.world_config(&format!("/maps/{name}")), Some((name.clone(), dir)))
             }
         };
@@ -130,6 +132,8 @@ impl Server {
             tick_hz: config.tick_hz,
             snapshot_hz: config.snapshot_hz,
             interest_radius: config.interest_radius,
+            traffic,
+            traffic_vehicles: config.traffic_vehicles,
             ..SimConfig::default()
         };
         let (sim, sim_thread) = spawn_simulation(&world, movement.clone(), sim_config)?;
@@ -245,6 +249,7 @@ async fn metrics_text(State(s): State<AppState>) -> Response {
         ("hd_collision_recoveries_total", "counter", load(&m.collision_recoveries)),
         ("hd_sessions_replaced_total", "counter", load(&m.sessions_replaced)),
         ("hd_auth_rejected_total", "counter", load(&m.auth_rejected)),
+        ("hd_traffic_vehicles", "gauge", load(&m.traffic_vehicles)),
     ];
     let mut out = String::new();
     for (name, kind, v) in rows {

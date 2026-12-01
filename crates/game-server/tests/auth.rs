@@ -221,12 +221,14 @@ async fn snapshots_only_carry_nearby_entities() {
     let near = TestServer::start_config(ServerConfig {
         world: WorldChoice::Map("mirpur10".into()),
         interest_radius: 20.0,
+        traffic_vehicles: 0,
         ..test_config()
     })
     .await;
     let far = TestServer::start_config(ServerConfig {
         world: WorldChoice::Map("mirpur10".into()),
         interest_radius: 5000.0,
+        traffic_vehicles: 0,
         ..test_config()
     })
     .await;

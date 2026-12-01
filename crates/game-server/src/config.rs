@@ -32,6 +32,8 @@ pub struct ServerConfig {
     pub interest_radius: f32,
     /// Serve `/metrics` (Prometheus text).
     pub metrics: bool,
+    /// AI vehicles kept on the roads of maps with a lane graph.
+    pub traffic_vehicles: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +98,7 @@ impl Default for ServerConfig {
             trust_proxy: false,
             interest_radius: 160.0,
             metrics: true,
+            traffic_vehicles: 40,
         }
     }
 }
@@ -161,6 +164,9 @@ impl ServerConfig {
         }
         if let Some(v) = get("GAME_METRICS") {
             c.metrics = parse_bool("GAME_METRICS", &v)?;
+        }
+        if let Some(v) = get("GAME_TRAFFIC_VEHICLES") {
+            c.traffic_vehicles = parse_num("GAME_TRAFFIC_VEHICLES", &v, 0, 500)? as usize;
         }
         if let Some(v) = get("GAME_INTEREST_RADIUS") {
             c.interest_radius = parse_num("GAME_INTEREST_RADIUS", &v, 20, 5000)? as f32;
@@ -300,6 +306,8 @@ mod tests {
         assert!(matches!(from(&[("GAME_ALLOW_GUESTS", "maybe")]), Err(ConfigError::Parse { .. })));
         assert!(matches!(from(&[("GAME_ENV", "staging")]), Err(ConfigError::Parse { .. })));
         assert!(matches!(from(&[("GAME_INTEREST_RADIUS", "5")]), Err(ConfigError::Range { .. })));
+        assert!(matches!(from(&[("GAME_TRAFFIC_VEHICLES", "900")]), Err(ConfigError::Range { .. })));
+        assert_eq!(from(&[("GAME_TRAFFIC_VEHICLES", "0")]).unwrap().traffic_vehicles, 0);
     }
 
     #[test]

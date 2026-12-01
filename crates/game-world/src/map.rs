@@ -86,6 +86,8 @@ pub struct LoadedMap {
     pub dir: PathBuf,
     pub manifest: MapManifest,
     pub prisms: Vec<Prism>,
+    /// Road traffic lane graph, if the map has one.
+    pub traffic: Option<game_protocol::TrafficNetwork>,
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -145,7 +147,23 @@ pub fn load_map(dir: &Path) -> Result<LoadedMap, MapError> {
         }
         prisms.extend(col.prisms);
     }
-    Ok(LoadedMap { dir: dir.to_path_buf(), manifest, prisms })
+    let traffic = match &manifest.traffic {
+        None => None,
+        Some(name) => {
+            // `traffic.<first 8 hex of sha256>.json`
+            let expected = name.strip_prefix("traffic.").and_then(|r| r.strip_suffix(".json")).unwrap_or("");
+            if !is_safe_asset_name(name) {
+                return Err(MapError::UnsafeName(name.clone()));
+            }
+            let bytes = read(&dir.join(name))?;
+            let actual = sha256_hex(&bytes);
+            if expected.len() != 8 || !actual.starts_with(expected) {
+                return Err(MapError::Checksum { file: name.clone(), expected: expected.into(), actual });
+            }
+            Some(serde_json::from_slice(&bytes).map_err(|source| MapError::Json { path: dir.join(name), source })?)
+        }
+    };
+    Ok(LoadedMap { dir: dir.to_path_buf(), manifest, prisms, traffic })
 }
 
 impl LoadedMap {

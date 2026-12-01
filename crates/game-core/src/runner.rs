@@ -29,6 +29,10 @@ pub struct SimConfig {
     pub metrics_interval: Duration,
     /// Clients receive entities within this distance of their player (m).
     pub interest_radius: f32,
+    /// Road network for AI traffic, if the map has one.
+    pub traffic: Option<Arc<game_protocol::TrafficNetwork>>,
+    /// AI vehicles to keep on the roads (0 disables traffic).
+    pub traffic_vehicles: usize,
 }
 
 impl Default for SimConfig {
@@ -41,6 +45,8 @@ impl Default for SimConfig {
             slow_consumer_snapshots: 40,
             metrics_interval: Duration::from_secs(10),
             interest_radius: 160.0,
+            traffic: None,
+            traffic_vehicles: 40,
         }
     }
 }
@@ -73,6 +79,8 @@ pub struct Metrics {
     /// Cumulative snapshot build + encode + send time (µs) and broadcast count.
     pub broadcast_us_total: AtomicU64,
     pub broadcasts: AtomicU64,
+    /// AI vehicles on the roads.
+    pub traffic_vehicles: AtomicU64,
 }
 
 /// Why the simulation disconnected a client.
@@ -192,7 +200,14 @@ pub fn spawn_simulation(
     let ready = Arc::new(AtomicBool::new(false));
     let shutdown = Arc::new(AtomicBool::new(false));
     let metrics = Arc::new(Metrics::default());
-    let sim = Simulation::new(world, movement, config.tick_hz);
+    let mut sim = Simulation::new(world, movement, config.tick_hz);
+    if let (Some(net), n) = (&config.traffic, config.traffic_vehicles) {
+        if n > 0 {
+            sim.enable_traffic(net, n, 0x4d49_5250)
+                .map_err(|e| std::io::Error::other(format!("traffic network: {e}")))?;
+            tracing::info!(vehicles = sim.traffic_count(), lanes = net.lanes.len(), "traffic started");
+        }
+    }
 
     let client = SimClient {
         tx,
@@ -276,6 +291,7 @@ impl Loop {
                 window_ticks += 1;
             }
             self.metrics.tick.store(u64::from(self.sim.tick()), Ordering::Relaxed);
+            self.metrics.traffic_vehicles.store(self.sim.traffic_count() as u64, Ordering::Relaxed);
             if adv.snapshot {
                 let t0 = Instant::now();
                 self.broadcast();

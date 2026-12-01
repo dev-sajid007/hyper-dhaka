@@ -16,4 +16,16 @@ steer: number,
 /**
  * Signed speed along the facing direction (m/s).
  */
-speed: number, };
+speed: number, 
+/**
+ * Driven by the traffic simulation.
+ */
+ai: boolean, 
+/**
+ * Brake lights on.
+ */
+brake: boolean, 
+/**
+ * Turn indicator: −1 left, 0 off, 1 right.
+ */
+indicator: number, };

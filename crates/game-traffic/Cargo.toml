@@ -1,0 +1,14 @@
+[package]
+name = "game-traffic"
+description = "AI road traffic: lane network runtime, car following, junction rules and signals"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+game-protocol.workspace = true
+rand.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

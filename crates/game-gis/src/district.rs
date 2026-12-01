@@ -70,6 +70,11 @@ pub struct Stats {
     pub pillars: usize,
     pub trees: usize,
     pub crossings: usize,
+    pub lanes: usize,
+    pub signals: usize,
+    pub roundabouts: usize,
+    pub give_way: usize,
+    pub blocked_roads: usize,
     pub skipped_ways: usize,
     /// Self-intersecting footprints replaced by their convex hull.
     pub repaired: usize,
@@ -81,6 +86,7 @@ pub struct District {
     pub prisms: Vec<Prism>,
     pub spawns: Vec<Vec3>,
     pub vehicles: Vec<VehicleSpawn>,
+    pub traffic: game_protocol::TrafficNetwork,
     pub stats: Stats,
 }
 
@@ -107,7 +113,7 @@ fn unit(h: u64) -> f64 {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum RoadClass {
+pub(crate) enum RoadClass {
     Primary,
     Secondary,
     Tertiary,
@@ -117,16 +123,18 @@ enum RoadClass {
 }
 
 #[derive(Debug, Clone)]
-struct Road {
-    id: i64,
-    nodes: Vec<i64>,
-    pts: Vec<P2>,
-    width: f64,
-    class: RoadClass,
-    oneway: bool,
-    sidewalks: bool,
-    elevated: bool,
-    roundabout: bool,
+pub(crate) struct Road {
+    pub id: i64,
+    pub nodes: Vec<i64>,
+    pub pts: Vec<P2>,
+    pub width: f64,
+    pub class: RoadClass,
+    pub oneway: bool,
+    pub sidewalks: bool,
+    pub elevated: bool,
+    pub roundabout: bool,
+    /// OSM `lanes` tag.
+    pub lanes: Option<u32>,
 }
 
 fn parse_f(s: Option<&str>) -> Option<f64> {
@@ -345,8 +353,36 @@ pub fn generate(osm: &OsmData, spec: &Spec) -> Result<District, GenError> {
         }
     }
     let spawns = spawn_points(&g, &roads, &obstacle_grid, &islands)?;
-    let vehicles = parking_spots(&roads, &obstacle_grid, &islands, &junctions, &spawns);
-    Ok(District { frame: g.frame, mesh: g.mesh, prisms: g.prisms, spawns, vehicles, stats: g.stats })
+    let solids = crate::lanes::Solids::new(
+        g.prisms
+            .iter()
+            .filter(|p| p.top > 0.35 && p.base < 2.0)
+            .map(|p| p.footprint.iter().map(|q| [f64::from(q[0]), f64::from(q[1])]).collect())
+            .collect(),
+        0.5,
+    );
+    let lanes = crate::lanes::build(g.osm, &g.frame, &roads, spec.half_extent, &solids);
+    g.stats.blocked_roads = lanes.blocked_edges;
+    g.stats.lanes = lanes.network.lanes.len();
+    g.stats.signals = lanes.signals;
+    g.stats.roundabouts = lanes.roundabouts;
+    g.stats.give_way = lanes.give_way;
+    let lane_lines: Vec<Vec<P2>> = lanes
+        .network
+        .lanes
+        .iter()
+        .map(|l| l.points.iter().map(|p| [f64::from(p[0]), f64::from(p[1])]).collect())
+        .collect();
+    let vehicles = parking_spots(&roads, &obstacle_grid, &islands, &junctions, &spawns, &lane_lines);
+    Ok(District {
+        frame: g.frame,
+        mesh: g.mesh,
+        prisms: g.prisms,
+        spawns,
+        vehicles,
+        traffic: lanes.network,
+        stats: g.stats,
+    })
 }
 
 fn collect_roads(g: &mut Generator) -> Vec<Road> {
@@ -370,6 +406,7 @@ fn collect_roads(g: &mut Generator) -> Vec<Road> {
             sidewalks: class <= RoadClass::Tertiary && !matches!(w.tag("sidewalk"), Some("no" | "none")),
             elevated,
             roundabout: w.tag("junction") == Some("roundabout"),
+            lanes: w.tag("lanes").and_then(|l| l.parse().ok()),
         });
     }
     g.stats.roads = roads.len();
@@ -548,14 +585,9 @@ fn markings(g: &mut Generator, r: &Road, junctions: &[P2]) {
         return;
     }
     let (dash, gap, half_w): (f64, f64, f64) = (3.0, 4.0, 0.075);
-    // Centre line on two-way roads; on one-way carriageways a lane divider.
-    let offsets: Vec<f64> = if r.oneway && r.width >= 7.0 {
-        vec![0.0]
-    } else if r.oneway {
-        vec![]
-    } else {
-        vec![0.0]
-    };
+    // Centre line on two-way roads and dividers between lanes, from the
+    // same layout the traffic lanes use.
+    let offsets = crate::lanes::divider_offsets(r.width, r.oneway, r.lanes);
     let mut s0: f64 = 0.0;
     for s in r.pts.windows(2) {
         let (a, b) = (s[0], s[1]);
@@ -1038,7 +1070,18 @@ fn parking_spots(
     islands: &[Vec<P2>],
     junctions: &[P2],
     spawns: &[Vec3],
+    lanes: &[Vec<P2>],
 ) -> Vec<VehicleSpawn> {
+    // Parked cars keep clear of every traffic lane, wide enough for a bus to pass.
+    const LANE_CLEARANCE: f64 = 0.875 + 1.25 + 0.35;
+    let clear_of_lanes = |p: P2| {
+        lanes.iter().all(|l| {
+            l.windows(2).all(|w| {
+                let q = closest_on_segment(p, w[0], w[1]);
+                dist(p, q) >= LANE_CLEARANCE
+            })
+        })
+    };
     const WANT: usize = 6;
     let spawn_pts: Vec<P2> = spawns.iter().map(|s| [f64::from(s.x), f64::from(s.z)]).collect();
     let mut cands: Vec<(f64, P2, f64)> = Vec::new();
@@ -1060,7 +1103,8 @@ fn parking_spots(
                 let clear = obstacles.distance(p) > 3.0
                     && islands.iter().all(|i| !point_in_polygon(p, i) && distance_to_boundary(p, i) > 3.0)
                     && junctions.iter().all(|j| dist(*j, p) > 14.0)
-                    && near_spawn > 6.0;
+                    && near_spawn > 6.0
+                    && clear_of_lanes(p);
                 if clear && near_spawn < 120.0 {
                     // Facing along the road (−Z is yaw 0).
                     let yaw = (-d[0] * side).atan2(-d[1] * side);

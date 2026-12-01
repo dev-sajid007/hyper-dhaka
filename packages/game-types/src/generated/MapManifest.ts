@@ -20,4 +20,8 @@ halfExtent: number, spawnPoints: Array<Vec3>,
 /**
  * Parked vehicles (optional; older manifests have none).
  */
-vehicles: Array<VehicleSpawn>, chunks: Array<ChunkEntry>, };
+vehicles: Array<VehicleSpawn>, 
+/**
+ * Content-hashed traffic network file (`TrafficNetwork`), if any.
+ */
+traffic?: string | null, chunks: Array<ChunkEntry>, };

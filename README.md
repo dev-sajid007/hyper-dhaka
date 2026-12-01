@@ -4,7 +4,13 @@
 
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
-**Current milestone: M07.** Players sign in.
+**Current milestone: M08.** The streets have traffic:
+- **AI vehicles:** about 40 cars, CNGs and buses drive a left-hand-traffic lane graph generated from OpenStreetMap.
+- **Junctions:** traffic stops at signalised stop lines (lights timed from the server tick, identical on every client), gives way at the Mirpur-10 roundabout and at minor junctions, and keeps junctions clear.
+- **Players:** AI drivers brake for players and their vehicles. Walk up to a stopped AI vehicle and press **E** to take it.
+- **New vehicle:** the city bus is drivable too.
+
+**M07:** players sign in.
 - **Accounts:** username and password accounts in PostgreSQL. Guest play stays available in development only.
 - **Sessions:** a short-lived signed ticket opens the game connection. Signing in again elsewhere replaces the older session, and the client reconnects with backoff.
 - **Interest management:** each client receives only the entities near it.
@@ -33,7 +39,7 @@ Map data © OpenStreetMap contributors, ODbL: see [assets/maps/mirpur10/LICENSE.
 - a procedurally animated humanoid
 - an orbit camera with collision and zoom
 
-Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md), [M07](docs/milestones/M07.md).
+Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md), [M07](docs/milestones/M07.md), [M08](docs/milestones/M08.md).
 
 ## Requirements
 
@@ -75,7 +81,7 @@ Open http://localhost:5173, then create an account or choose **Play as guest**. 
 | Mouse | orbit the camera (movement is relative to it) |
 | Shift | sprint |
 | Space | jump (handbrake while driving) |
-| E | get into / out of a nearby vehicle |
+| E | get into / out of a nearby vehicle; take a stopped AI vehicle |
 | Mouse wheel | zoom the camera |
 | Esc | release the mouse |
 
@@ -118,6 +124,7 @@ Copy `.env.example` to `.env`, or export the variables before running. The serve
 | `GAME_COOKIE_SECURE` | `false` (dev) / `true` (prod) | mark the refresh cookie `Secure` |
 | `GAME_TRUST_PROXY` | `false` | take the client IP for rate limits from `X-Forwarded-For` (behind a reverse proxy only) |
 | `GAME_INTEREST_RADIUS` | `160` | metres around a player whose entities are sent to it (20–5000) |
+| `GAME_TRAFFIC_VEHICLES` | `40` | AI vehicles kept on the roads of maps with a lane graph (0–500; 0 disables traffic) |
 | `GAME_METRICS` | `true` (dev) / `false` (prod) | serve `/metrics` |
 | `RUST_LOG` | `info` | tracing filter |
 | `VITE_WS_URL` | `ws://localhost:8080/ws` | client WebSocket URL; the HTTP API base is derived from it |
@@ -158,6 +165,7 @@ The importer reads only the pinned extract `assets/maps/mirpur10/source/overpass
 - `manifest.json`
 - per-chunk `*.glb` render meshes
 - per-chunk `*.collision.json` prisms
+- `traffic.<hash>.json`, the lane graph: lanes, junction connectors, conflicts, give-way priority and signal plans
 
 `cargo test` fails if the committed build is stale.
 
@@ -202,17 +210,19 @@ apps/game-client/        Vite + Babylon.js + React HUD
   src/engine/            engine creation, graphics presets, dynamic resolution, shadows
   src/world/             scene, sky/IBL, materials, chunk streaming
   src/player/            controls, movement model, prediction, interpolation
-  src/vehicle/           driving model, vehicle prediction, vehicle meshes
+  src/vehicle/           driving model, vehicle prediction, vehicle meshes (car, CNG, bus, lights)
+  src/traffic/           signal timing and signal heads
   src/network/           auth client, WebSocket transport with reconnect, config fetch, latency simulation
   src/ui/                sign-in screen, HUD, nameplates
 crates/
   game-protocol/         wire contracts, codec, validation, ts-rs export
   game-world/            test map, map loading/validation, polygon geometry
-  game-gis/              OSM importer (UTM projection, procedural district, GLB/chunk export)
+  game-gis/              OSM importer (UTM projection, procedural district, lane graph, GLB/chunk export)
   game-assets/           procedural PBR textures and HDR sky for the client
   game-physics/          Rapier colliders and character controller
   game-player/           movement rules
   game-vehicle/          vehicle specs and driving model
+  game-traffic/          AI traffic: lane network, car following, junction rules, lane geometry
   game-core/             ECS simulation, tick scheduler, simulation thread
   game-network/          sessions, ticket check, input admission, snapshot delivery
   game-auth/             Argon2id passwords, signed session tickets, refresh tokens, rate limits

@@ -102,6 +102,9 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
                             driver: Some(5),
                             steer: 0.25,
                             speed: 3.0,
+                            ai: true,
+                            brake: true,
+                            indicator: -1,
                         }),
                         seat: None,
                         name: None,
@@ -212,4 +215,34 @@ fn export_typescript_constants() {
     if std::fs::read_to_string(&path).ok().as_deref() != Some(body.as_str()) {
         std::fs::write(path, body).unwrap();
     }
+}
+
+/// Signal timing samples the client's `signals.ts` must reproduce exactly.
+#[test]
+fn signal_timing_fixture() {
+    let plans = [
+        SignalPlan { phases: 2, green_ms: 18_000, amber_ms: 3000, all_red_ms: 2000, offset_ms: 7919 },
+        SignalPlan { phases: 3, green_ms: 14_000, amber_ms: 3000, all_red_ms: 2000, offset_ms: 0 },
+    ];
+    let mut samples = Vec::new();
+    for (pi, plan) in plans.iter().enumerate() {
+        let mut t: u64 = 0;
+        while t < 2 * plan.cycle_ms() + 5000 {
+            for phase in 0..plan.phases {
+                samples.push(serde_json::json!({
+                    "plan": pi, "phase": phase, "tMs": t,
+                    "light": plan.light(phase, t), "remainingMs": plan.remaining_ms(phase, t),
+                }));
+            }
+            t += 977;
+        }
+    }
+    let doc = serde_json::json!({ "plans": plans, "samples": samples });
+    let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
+    let path = fixture_dir().join("signal_timing.json");
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::write(&path, &text).unwrap();
+        return;
+    }
+    assert_eq!(std::fs::read_to_string(&path).expect("signal_timing.json"), text, "signal timing changed");
 }

@@ -4,10 +4,10 @@
 // unloads chunks that fall out of range.
 import "@babylonjs/loaders/glTF";
 import { LoadAssetContainerAsync, type AbstractMesh, type AssetContainer, type Material, type Scene } from "@babylonjs/core";
-import type { ChunkCollision, ChunkEntry, MapManifest, MapRef } from "@hyper-dhaka/game-types";
+import type { ChunkCollision, ChunkEntry, MapManifest, MapRef, TrafficNetwork } from "@hyper-dhaka/game-types";
 import { toCollisionPrism, type CollisionPrism } from "../player/movement";
 
-export const MAP_FORMAT_VERSION = 2;
+export const MAP_FORMAT_VERSION = 3;
 /** Extra distance before unloading or downgrading, to avoid thrashing (m). */
 export const HYSTERESIS = 40;
 const MAX_CONCURRENT = 2;
@@ -27,6 +27,7 @@ export function validateManifest(m: unknown): MapManifest {
   if (typeof o.chunkSize !== "number" || !(o.chunkSize > 0)) fail("chunk size");
   if (typeof o.halfExtent !== "number" || !(o.halfExtent > 0)) fail("half extent");
   if (typeof o.attribution !== "string" || !o.attribution) fail("attribution");
+  if (o.traffic != null && (typeof o.traffic !== "string" || !SAFE_NAME.test(o.traffic))) fail("traffic file name");
   if (!Array.isArray(o.chunks)) return fail("chunks");
   for (const c of o.chunks) {
     if (!Number.isInteger(c.x) || !Number.isInteger(c.z)) fail("chunk coordinates");
@@ -76,6 +77,16 @@ export async function fetchManifest(apiBase: string, ref: MapRef): Promise<{ man
   const res = await fetch(url, { cache: "no-cache" });
   if (!res.ok) throw new ManifestError(`GET ${url.pathname} failed: ${res.status}`);
   return { manifest: validateManifest(await res.json()), base: new URL(".", url) };
+}
+
+/** The map's traffic lane graph (signal heads and timing), if it has one. */
+export async function fetchTraffic(manifest: MapManifest, base: URL): Promise<TrafficNetwork | null> {
+  if (!manifest.traffic) return null;
+  const res = await fetch(new URL(manifest.traffic, base));
+  if (!res.ok) throw new ManifestError(`GET ${manifest.traffic} failed: ${res.status}`);
+  const net = (await res.json()) as TrafficNetwork;
+  if (!Array.isArray(net.junctions) || !Array.isArray(net.lanes)) throw new ManifestError("invalid traffic network");
+  return net;
 }
 
 export type Lod = 0 | 1;

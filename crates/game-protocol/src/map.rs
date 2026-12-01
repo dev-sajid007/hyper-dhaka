@@ -10,7 +10,9 @@ use crate::{Vec3, VehicleSpawn};
 ///
 /// v2 (M04): textured layers (TEXCOORD_0, RGBA vertex colours) and a
 /// distant-LOD render mesh per chunk.
-pub const MAP_FORMAT_VERSION: u32 = 2;
+/// v3 (M08): a traffic lane graph (`MapManifest.traffic`) and parking
+/// spots kept clear of the lanes.
+pub const MAP_FORMAT_VERSION: u32 = 3;
 
 /// Vertical extrusion of a simple polygon footprint (no holes). Used for
 /// buildings, pillars and raised islands. Coordinates are local metres:
@@ -98,6 +100,10 @@ pub struct MapManifest {
     /// Parked vehicles (optional; older manifests have none).
     #[serde(default)]
     pub vehicles: Vec<VehicleSpawn>,
+    /// Content-hashed traffic network file (`TrafficNetwork`), if any.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub traffic: Option<String>,
     pub chunks: Vec<ChunkEntry>,
 }
 

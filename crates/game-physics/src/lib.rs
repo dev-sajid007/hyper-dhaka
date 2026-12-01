@@ -230,6 +230,25 @@ impl PhysicsWorld {
         self.query.update_incremental(&self.colliders, &[v.handle], &[], true);
     }
 
+    /// Move many vehicles at once with a single acceleration-structure
+    /// update (per-vehicle refits are costly and degrade the tree).
+    pub fn set_vehicle_poses(&mut self, poses: &[(u32, Vec3, f32)]) {
+        let mut moved = Vec::with_capacity(poses.len());
+        for &(id, pos, yaw) in poses {
+            let Some(v) = self.vehicles.get(&id).copied() else { continue };
+            let iso = self.vehicle_pose(v.radius, pos, yaw);
+            if let Some(c) = self.colliders.get_mut(v.handle) {
+                c.set_position(iso);
+                moved.push(v.handle);
+            }
+        }
+        if !moved.is_empty() {
+            // Many leaves moved: rebuild rather than patch (repeated
+            // incremental refits of the same leaves degrade the tree).
+            self.query.update(&self.colliders);
+        }
+    }
+
     /// Move vehicle `id` from `pos`/`yaw` towards `yaw_to` and by `delta`
     /// (x, z). A turn that would intersect anything is refused; the
     /// translation is swept and slides along obstacles. Returns the new
@@ -257,6 +276,21 @@ impl PhysicsWorld {
         let x = (pos.x + mv.translation.x).clamp(-limit, limit);
         let z = (pos.z + mv.translation.z).clamp(-limit, limit);
         (Vec3::new(x, pos.y, z), yaw)
+    }
+
+    /// Would vehicle `id` at `pos`/`yaw` touch a player or another vehicle?
+    /// Vehicles listed in `ignore` (e.g. other AI traffic, which keeps its
+    /// own spacing) and static geometry are not considered.
+    pub fn vehicle_pose_clear(&self, id: u32, pos: Vec3, yaw: f32, ignore: &[u32]) -> bool {
+        let Some(v) = self.vehicles.get(&id).copied() else { return true };
+        let iso = self.vehicle_pose(v.radius, pos, yaw);
+        let skip: Vec<ColliderHandle> =
+            ignore.iter().filter_map(|i| self.vehicles.get(i).map(|b| b.handle)).chain([v.handle]).collect();
+        let pred = |h: ColliderHandle, _: &Collider| !skip.contains(&h);
+        let filter = QueryFilter::default()
+            .groups(InteractionGroups::new(Group::ALL, GROUP_PLAYER | GROUP_VEHICLE))
+            .predicate(&pred);
+        self.query.intersection_with_shape(&self.bodies, &self.colliders, &iso, &v.shape, filter).is_none()
     }
 
     pub fn vehicle_count(&self) -> usize {

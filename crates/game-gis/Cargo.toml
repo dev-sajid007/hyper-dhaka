@@ -8,9 +8,12 @@ publish.workspace = true
 [dependencies]
 game-protocol.workspace = true
 game-world.workspace = true
+game-traffic.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
 
 [lints]
 workspace = true
