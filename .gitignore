@@ -1,0 +1,5 @@
+/target
+node_modules/
+apps/game-client/dist/
+.env
+.claude/settings.local.json

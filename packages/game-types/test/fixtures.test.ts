@@ -1,0 +1,60 @@
+// Cross-language contract test: decodes the MessagePack fixtures written by
+// crates/game-protocol/tests/fixtures.rs and checks that this side's encoder
+// produces the js_* fixtures the Rust suite decodes.
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { decode, encode } from "@msgpack/msgpack";
+import { describe, expect, it } from "vitest";
+import type { ClientMessage, ServerMessage } from "../src/index";
+import { PROTOCOL_VERSION } from "../src/index";
+
+const dir = fileURLToPath(new URL("../../../crates/game-protocol/fixtures/", import.meta.url));
+const read = (name: string) => Buffer.from(readFileSync(dir + name + ".hex", "utf8").trim(), "hex");
+const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+
+describe("server fixtures decode into generated types", () => {
+  it("welcome", () => {
+    const m = decode(read("server_welcome")) as ServerMessage;
+    expect(m).toEqual({ type: "welcome", version: 1, playerId: 3, entityId: 5, tickRate: 30, snapshotRate: 20 });
+  });
+
+  it("snapshot", () => {
+    const m = decode(read("server_snapshot")) as ServerMessage;
+    if (m.type !== "snapshot") throw new Error("wrong type");
+    expect(m.tick).toBe(1234);
+    expect(m.ackSeq).toBe(42);
+    expect(m.removed).toEqual([9]);
+    const e = m.entities[0]!;
+    expect(e.kind).toBe("player");
+    expect(e.position).toEqual({ x: 1.5, y: 0, z: -2.25 });
+    expect(e.rotation.w).toBeCloseTo(1);
+    expect(e.velocity.z).toBeCloseTo(4);
+  });
+
+  it("error and pong", () => {
+    expect(decode(read("server_error"))).toEqual({ type: "error", code: "unsupported_version", message: "expected 1" });
+    expect(decode(read("server_pong"))).toEqual({ type: "pong", nonce: 7 });
+  });
+});
+
+describe("client encoding", () => {
+  const input: ClientMessage = { type: "input", seq: 42, moveX: -1, moveZ: 0.5, yaw: 1.25, jump: true, sprint: false };
+  const hello: ClientMessage = { type: "hello", version: PROTOCOL_VERSION };
+
+  it("Rust client fixtures decode to the same values", () => {
+    expect(decode(read("client_input"))).toEqual(input);
+    expect(decode(read("client_hello"))).toEqual({ ...hello, sessionTicket: null });
+  });
+
+  it("matches the js_* fixtures consumed by the Rust suite", () => {
+    const cases: Array<[string, ClientMessage]> = [
+      ["js_client_input", input],
+      ["js_client_hello", hello],
+    ];
+    for (const [name, msg] of cases) {
+      const bytes = encode(msg);
+      if (process.env.UPDATE_FIXTURES) writeFileSync(dir + name + ".hex", hex(bytes) + "\n");
+      expect(hex(bytes)).toBe(hex(read(name)));
+    }
+  });
+});

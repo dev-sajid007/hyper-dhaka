@@ -1,0 +1,16 @@
+[package]
+name = "game-player"
+description = "Player movement model and lifecycle helpers"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+game-protocol.workspace = true
+game-physics.workspace = true
+
+[dev-dependencies]
+game-world.workspace = true
+
+[lints]
+workspace = true

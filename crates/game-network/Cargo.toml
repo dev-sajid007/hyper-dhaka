@@ -1,0 +1,17 @@
+[package]
+name = "game-network"
+description = "WebSocket sessions, input validation and rate limiting, snapshot delivery"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+game-protocol.workspace = true
+game-core.workspace = true
+axum.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

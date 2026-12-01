@@ -1,0 +1,26 @@
+# Development stack. Ports are published on loopback only.
+services:
+  game-server:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/server.Dockerfile
+    environment:
+      GAME_BIND: 0.0.0.0:8080
+      GAME_TICK_HZ: ${GAME_TICK_HZ:-30}
+      GAME_SNAPSHOT_HZ: ${GAME_SNAPSHOT_HZ:-20}
+      GAME_ALLOWED_ORIGINS: ${GAME_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  game-client:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/client.Dockerfile
+    environment:
+      # Resolved by the browser, so it points at the host-published port.
+      VITE_WS_URL: ${VITE_WS_URL:-ws://localhost:8080/ws}
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      - game-server

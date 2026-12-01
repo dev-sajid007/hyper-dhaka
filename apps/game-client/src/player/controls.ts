@@ -1,0 +1,67 @@
+// Keyboard + pointer-lock mouse input. Produces one sample per fixed step.
+import { wrapAngle, type MoveInput } from "./movement";
+
+const MOUSE_SENSITIVITY = 0.0025;
+const MIN_PITCH = -0.2;
+const MAX_PITCH = 1.2;
+
+export class Controls {
+  yaw = 0;
+  /** Camera pitch (radians above horizontal). */
+  pitch = 0.35;
+  private keys = new Set<string>();
+  private disposers: Array<() => void> = [];
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    const down = (e: KeyboardEvent) => {
+      this.keys.add(e.code);
+      if (e.code === "Space") e.preventDefault();
+    };
+    const up = (e: KeyboardEvent) => this.keys.delete(e.code);
+    const blur = () => this.keys.clear();
+    const click = () => {
+      if (document.pointerLockElement !== canvas) void canvas.requestPointerLock?.();
+    };
+    const move = (e: MouseEvent) => {
+      if (document.pointerLockElement !== canvas) return;
+      this.yaw = wrapAngle(this.yaw - e.movementX * MOUSE_SENSITIVITY);
+      this.pitch = Math.min(MAX_PITCH, Math.max(MIN_PITCH, this.pitch + e.movementY * MOUSE_SENSITIVITY));
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    canvas.addEventListener("click", click);
+    document.addEventListener("mousemove", move);
+    this.disposers.push(
+      () => window.removeEventListener("keydown", down),
+      () => window.removeEventListener("keyup", up),
+      () => window.removeEventListener("blur", blur),
+      () => canvas.removeEventListener("click", click),
+      () => document.removeEventListener("mousemove", move),
+    );
+  }
+
+  get pointerLocked(): boolean {
+    return document.pointerLockElement === this.canvas;
+  }
+
+  private axis(neg: string[], pos: string[]): number {
+    const n = neg.some((k) => this.keys.has(k)) ? 1 : 0;
+    const p = pos.some((k) => this.keys.has(k)) ? 1 : 0;
+    return p - n;
+  }
+
+  sample(): MoveInput {
+    return {
+      moveX: this.axis(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]),
+      moveZ: this.axis(["KeyS", "ArrowDown"], ["KeyW", "ArrowUp"]),
+      yaw: this.yaw,
+      jump: this.keys.has("Space"),
+      sprint: this.keys.has("ShiftLeft") || this.keys.has("ShiftRight"),
+    };
+  }
+
+  dispose(): void {
+    for (const d of this.disposers) d();
+  }
+}

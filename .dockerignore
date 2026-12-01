@@ -1,0 +1,6 @@
+target
+**/node_modules
+apps/game-client/dist
+.git
+.claude
+.env
