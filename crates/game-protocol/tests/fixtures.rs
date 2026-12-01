@@ -55,9 +55,11 @@ fn client_cases() -> Vec<(&'static str, ClientMessage)> {
                 jump: true,
                 sprint: false,
                 interact: true,
+                talk: true,
             }),
         ),
         ("client_ping", ClientMessage::Ping(Ping { nonce: 7 })),
+        ("client_mission", ClientMessage::Mission(MissionCommand { action: MissionAction::Accept, offer: Some(2) })),
     ]
 }
 
@@ -120,7 +122,7 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
                         vehicle: None,
                         seat: None,
                         name: None,
-                        npc: Some(NpcInfo { look: 40_123, activity: NpcActivity::Crossing }),
+                        npc: Some(NpcInfo { look: 40_123, activity: NpcActivity::Crossing, giver: true }),
                     },
                 ],
                 removed: vec![9],
@@ -131,6 +133,55 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
             ServerMessage::Error(ErrorMessage { code: ErrorCode::UnsupportedVersion, message: "expected 5".into() }),
         ),
         ("server_pong", ServerMessage::Pong(Pong { nonce: 7 })),
+        (
+            "server_missions",
+            ServerMessage::Missions(MissionState {
+                active: Some(ActiveMission {
+                    id: "m-1".into(),
+                    kind: MissionKind::Delivery,
+                    title: "Parcel for Rupnagar".into(),
+                    stages: vec![MissionStage {
+                        text: "Deliver the parcel".into(),
+                        goal: StageGoal::Interact,
+                        target: Vec3::new(12.0, 0.0, -40.5),
+                        radius: 3.0,
+                    }],
+                    current: 0,
+                    reward: 80,
+                    bonus: 20,
+                    deadline_ms: Some(123_456),
+                    cargo: Some("parcel".into()),
+                }),
+                completed: 3,
+                earned: 245,
+            }),
+        ),
+        (
+            "server_dialogue",
+            ServerMessage::Dialogue(GiverDialogue {
+                giver: 17,
+                name: "Karim".into(),
+                greeting: "Need work?".into(),
+                offers: vec![MissionOffer {
+                    id: 2,
+                    kind: MissionKind::Passenger,
+                    title: "Ride to the stadium".into(),
+                    summary: "Pick up a passenger".into(),
+                    reward: 120,
+                    distance_m: 640,
+                    time_limit_s: None,
+                }],
+            }),
+        ),
+        (
+            "server_mission_notice",
+            ServerMessage::MissionNotice(MissionNotice {
+                outcome: MissionOutcome::Completed,
+                title: "Parcel for Rupnagar".into(),
+                text: "Delivered on time".into(),
+                paid: 100,
+            }),
+        ),
     ]
 }
 
@@ -155,8 +206,8 @@ fn server_messages_match_fixtures_and_round_trip() {
 #[test]
 fn messages_are_maps_with_string_keys() {
     let bytes = encode_client(&client_cases()[1].1).unwrap();
-    // fixmap marker with 8 entries (type + 7 fields), then "type".
-    assert_eq!(bytes[0], 0x88);
+    // fixmap marker with 9 entries (type + 8 fields), then "type".
+    assert_eq!(bytes[0], 0x89);
     assert_eq!(&bytes[1..6], b"\xa4type");
 }
 
@@ -172,7 +223,8 @@ fn decodes_typescript_encoded_input() {
             yaw: 1.25,
             jump: true,
             sprint: false,
-            interact: true
+            interact: true,
+            talk: true
         })
     );
     let hello = decode_client(&read_fixture("js_client_hello")).expect("decode JS hello");

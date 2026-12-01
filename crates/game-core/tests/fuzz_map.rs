@@ -76,6 +76,7 @@ fn random_walks_never_break_collision_invariants() {
                     jump: false,
                     sprint: rng.unit() < 0.5,
                     interact: false,
+                    talk: false,
                 };
             }
             seq[k] += 1;

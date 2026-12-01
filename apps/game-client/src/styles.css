@@ -97,3 +97,48 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
 .auth button.guest span { font-weight: 400; color: #8b949e; }
 .auth button:disabled { opacity: 0.6; cursor: default; }
 .auth .error { margin: 12px 0 0; color: #ff8a80; font-size: 13px; }
+.waypoint {
+  position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 10px; white-space: nowrap;
+  background: rgba(255, 184, 38, 0.92); color: #1b1300; font-size: 12px; font-weight: 700;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); will-change: transform;
+}
+.waypoint.edge { background: rgba(255, 184, 38, 0.7); }
+.wallet { color: #ffd27a; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dialogue {
+  position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(520px, calc(100vw - 32px));
+  box-sizing: border-box; padding: 16px 18px; border-radius: 12px; background: rgba(14, 17, 22, 0.94); color: #eee;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.dialogue h2 { margin: 0 0 4px; font-size: 16px; }
+.dialogue .greeting { margin: 0 0 10px; color: #c8ced6; font-style: italic; }
+.dialogue ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dialogue li { padding: 10px; border-radius: 8px; background: #1b2028; }
+.dialogue li p { margin: 6px 0; font-size: 13px; color: #b9c0c8; }
+.offer-head { display: flex; gap: 8px; align-items: center; }
+.offer-head b { flex: 1; }
+.offer-foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #9aa3ad; }
+.reward, .paid { color: #ffd27a; font-weight: 700; }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #2f9e5b; color: #fff; text-transform: uppercase; letter-spacing: 0.03em; }
+.dialogue button, .job button {
+  background: #2f9e5b; color: #fff; border: 0; border-radius: 5px; padding: 5px 12px; font: inherit; font-weight: 600; cursor: pointer;
+}
+.dialogue button.close { margin-top: 10px; background: #333a44; }
+.job {
+  position: fixed; right: 12px; top: 96px; width: min(300px, calc(100vw - 24px)); box-sizing: border-box;
+  padding: 10px 12px; border-radius: 10px; background: rgba(12, 14, 18, 0.82); color: #eee; font-size: 13px;
+}
+.job-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.job ol { margin: 0 0 6px; padding-left: 18px; color: #8b949e; }
+.job li.current { color: #fff; font-weight: 600; }
+.job li.done { text-decoration: line-through; }
+.job-meta { display: flex; gap: 10px; flex-wrap: wrap; color: #c8ced6; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+.job-meta .urgent { color: #ff8a80; font-weight: 700; }
+.job .cargo { color: #9ad1ff; margin-bottom: 6px; }
+.job button { background: #3a2a2a; padding: 3px 10px; font-weight: 500; }
+.toast {
+  position: fixed; top: 18px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+  max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 10px; background: rgba(14, 17, 22, 0.94); color: #eee;
+  border-left: 4px solid #2f9e5b; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+.toast.failed { border-left-color: #e0524a; }
+.toast.abandoned { border-left-color: #8b949e; }

@@ -38,6 +38,8 @@ pub struct SimConfig {
     /// Most pedestrians outdoors at once (0 disables NPCs).
     pub npcs: usize,
     pub clock: game_protocol::GameClock,
+    /// Finished missions of signed-in players, for persistence.
+    pub mission_sink: Option<mpsc::UnboundedSender<game_mission::MissionRecord>>,
 }
 
 impl Default for SimConfig {
@@ -55,6 +57,7 @@ impl Default for SimConfig {
             walk: None,
             npcs: 120,
             clock: game_protocol::GameClock { day_length_ms: 48 * 60 * 1000, start_minute: 8 * 60 },
+            mission_sink: None,
         }
     }
 }
@@ -91,6 +94,8 @@ pub struct Metrics {
     pub traffic_vehicles: AtomicU64,
     /// Pedestrians outdoors.
     pub npcs: AtomicU64,
+    /// Missions finished (completed, failed or abandoned).
+    pub missions_finished: AtomicU64,
 }
 
 /// Why the simulation disconnected a client.
@@ -113,6 +118,7 @@ pub struct JoinRequest {
 pub enum SimCommand {
     Join(JoinRequest),
     Input { player: PlayerId, input: Input },
+    Mission { player: PlayerId, cmd: game_protocol::MissionCommand },
     Leave { player: PlayerId },
 }
 
@@ -148,6 +154,11 @@ impl SimClient {
     /// Non-blocking; returns false if the command channel is full or closed.
     pub fn try_input(&self, player: PlayerId, input: Input) -> bool {
         self.tx.try_send(SimCommand::Input { player, input }).is_ok()
+    }
+
+    /// Queue a mission command; false if the queue is full.
+    pub fn try_mission(&self, player: PlayerId, cmd: game_protocol::MissionCommand) -> bool {
+        self.tx.try_send(SimCommand::Mission { player, cmd }).is_ok()
     }
 
     pub async fn leave(&self, player: PlayerId) {
@@ -218,6 +229,9 @@ pub fn spawn_simulation(
                 .map_err(|e| std::io::Error::other(format!("traffic network: {e}")))?;
             tracing::info!(vehicles = sim.traffic_count(), lanes = net.lanes.len(), "traffic started");
         }
+    }
+    if let Some(walk) = &config.walk {
+        sim.enable_missions(walk, 0x4d49_5353);
     }
     if let (Some(walk), n) = (&config.walk, config.npcs) {
         if n > 0 {
@@ -311,6 +325,7 @@ impl Loop {
             self.metrics.tick.store(u64::from(self.sim.tick()), Ordering::Relaxed);
             self.metrics.traffic_vehicles.store(self.sim.traffic_count() as u64, Ordering::Relaxed);
             self.metrics.npcs.store(self.sim.npc_count() as u64, Ordering::Relaxed);
+            self.deliver_player_messages();
             if adv.snapshot {
                 let t0 = Instant::now();
                 self.broadcast();
@@ -376,7 +391,29 @@ impl Loop {
                 tracing::info!(player = spawned.player, entity = spawned.entity, "player joined");
             }
             SimCommand::Input { player, input } => self.sim.push_input(player, input),
+            SimCommand::Mission { player, cmd } => self.sim.mission_command(player, cmd),
             SimCommand::Leave { player } => self.remove(player, None),
+        }
+    }
+
+    /// Mission state, dialogue and notices for individual players, and
+    /// finished missions for the persistence sink.
+    fn deliver_player_messages(&mut self) {
+        for (player, msg) in self.sim.take_player_messages() {
+            let Some(slot) = self.clients.get(&player) else { continue };
+            match encode_server(&msg) {
+                // Small and rare; if the outbox is full the 5 s state heartbeat repairs it.
+                Ok(bytes) => {
+                    let _ = slot.outbox.try_send(bytes);
+                }
+                Err(e) => tracing::error!("encode mission message: {e}"),
+            }
+        }
+        for (record, account) in self.sim.take_mission_records() {
+            self.metrics.missions_finished.fetch_add(1, Ordering::Relaxed);
+            if let (true, Some(sink)) = (account, &self.config.mission_sink) {
+                let _ = sink.send(record);
+            }
         }
     }
 
@@ -523,7 +560,13 @@ mod tests {
     #[tokio::test]
     async fn same_account_replaces_older_session() {
         let (client, thread) = start();
-        let me = Identity { key: "user-1".into(), name: "rahim".into(), guest: false };
+        let me = Identity {
+            key: "user-1".into(),
+            name: "rahim".into(),
+            guest: false,
+            missions_completed: 0,
+            missions_earned: 0,
+        };
         let (tx_a, _rx_a) = mpsc::channel(64);
         let (kick_a, kick_rx_a) = oneshot::channel();
         let a = client.join(me.clone(), tx_a, kick_a).await.unwrap();

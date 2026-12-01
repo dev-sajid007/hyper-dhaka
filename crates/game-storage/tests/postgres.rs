@@ -84,6 +84,20 @@ async fn grace_does_not_survive_logout() {
 }
 
 #[tokio::test]
+async fn missions_are_recorded_once_and_totalled() {
+    let Some(s) = store().await else { return };
+    let u = s.create_user(&unique("mitu"), "h").await.unwrap();
+    assert_eq!(s.mission_totals(u.id).await.unwrap(), (0, 0));
+    let id = unique("mission");
+    assert!(s.record_mission(&id, u.id, "delivery", "completed", 85, 40_000).await.unwrap());
+    assert!(!s.record_mission(&id, u.id, "delivery", "completed", 85, 40_000).await.unwrap(), "idempotent");
+    s.record_mission(&unique("mission"), u.id, "passenger", "failed", 0, 90_000).await.unwrap();
+    s.record_mission(&unique("mission"), u.id, "errand", "completed", 60, 300_000).await.unwrap();
+    assert_eq!(s.mission_totals(u.id).await.unwrap(), (2, 145));
+    assert!(s.record_mission(&unique("mission"), u.id, "heist", "completed", 1, 1).await.is_err(), "kind checked");
+}
+
+#[tokio::test]
 async fn expiry_logout_and_revoke_all() {
     let Some(s) = store().await else { return };
     let u = s.create_user(&unique("salma"), "h").await.unwrap();

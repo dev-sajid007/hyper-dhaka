@@ -136,6 +136,9 @@ pub struct Input {
     /// Enter/exit a vehicle; acts on the false → true transition.
     #[serde(default)]
     pub interact: bool,
+    /// Talk / use (F): givers, doors; acts on the false → true transition.
+    #[serde(default)]
+    pub talk: bool,
 }
 
 /// S→C, full world state at `tick`.
@@ -197,6 +200,7 @@ pub enum ClientMessage {
     Hello(Hello),
     Input(Input),
     Ping(Ping),
+    Mission(crate::MissionCommand),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -207,4 +211,7 @@ pub enum ServerMessage {
     Snapshot(Snapshot),
     Error(ErrorMessage),
     Pong(Pong),
+    Missions(crate::MissionState),
+    Dialogue(crate::GiverDialogue),
+    MissionNotice(crate::MissionNotice),
 }

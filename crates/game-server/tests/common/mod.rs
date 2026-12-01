@@ -154,7 +154,16 @@ pub async fn expect_closed(ws: &mut Ws) {
 }
 
 pub fn input(seq: u32, move_z: f32) -> ClientMessage {
-    ClientMessage::Input(Input { seq, move_x: 0.0, move_z, yaw: 0.0, jump: false, sprint: false, interact: false })
+    ClientMessage::Input(Input {
+        seq,
+        move_x: 0.0,
+        move_z,
+        yaw: 0.0,
+        jump: false,
+        sprint: false,
+        interact: false,
+        talk: false,
+    })
 }
 
 pub fn test_config() -> ServerConfig {

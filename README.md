@@ -4,7 +4,14 @@
 
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
-**Current milestone: M09.** The district has people:
+**Current milestone: M10.** There is work to do. Three people near the spawn offer jobs: walk up and press **F** to talk.
+- **A shopkeeper:** parcel deliveries against the clock.
+- **The CNG-stand dispatcher:** passenger rides. Stop next to the passenger, then drive them to their destination.
+- **A neighbour:** market errands. Buy the shopping and bring it back.
+
+Accepted jobs show in a job panel with a waypoint beacon, distance, timer and reward, and finishing quickly pays a bonus. Missions are private to each player and decided entirely by the server. Signed-in players' completed jobs and taka earned are stored in PostgreSQL (the M11 economy turns them into a balance).
+
+**M09:** the district has people:
 - **Daily routines:** several hundred residents keep routines on a shared game clock (one game day = 48 real minutes, shown on the HUD). Commuters go to work, students to school, shopkeepers open up, worshippers walk to the mosque at prayer times, and others run errands.
 - **Navigation:** people walk a pedestrian graph generated from the map: sidewalks, footways and the middle of narrow lanes. They cross at zebra crossings, at the signal-controlled crossing in its pedestrian phase, or (about one in five) mid-block when traffic leaves a gap.
 - **Reactions:** they keep apart from each other, step around players and get out of the way of vehicles. AI drivers brake for them.
@@ -45,7 +52,7 @@ Map data © OpenStreetMap contributors, ODbL: see [assets/maps/mirpur10/LICENSE.
 - a procedurally animated humanoid
 - an orbit camera with collision and zoom
 
-Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md), [M07](docs/milestones/M07.md), [M08](docs/milestones/M08.md), [M09](docs/milestones/M09.md).
+Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md), [M07](docs/milestones/M07.md), [M08](docs/milestones/M08.md), [M09](docs/milestones/M09.md), [M10](docs/milestones/M10.md).
 
 ## Requirements
 
@@ -88,6 +95,8 @@ Open http://localhost:5173, then create an account or choose **Play as guest**. 
 | Shift | sprint |
 | Space | jump (handbrake while driving) |
 | E | get into / out of a nearby vehicle; take a stopped AI vehicle |
+| F | talk to a mission giver; deliver, buy or hand over at a job's door |
+| 1 / 2, Esc | accept an offer / close the dialogue |
 | Mouse wheel | zoom the camera |
 | Esc | release the mouse |
 
@@ -223,8 +232,9 @@ apps/game-client/        Vite + Babylon.js + React HUD
   src/vehicle/           driving model, vehicle prediction, vehicle meshes (car, CNG, bus, lights)
   src/traffic/           signal timing and signal heads
   src/npc/               pedestrians: interpolation, nearest-first characters, outfits
+  src/mission/           waypoint beacon and screen marker
   src/network/           auth client, WebSocket transport with reconnect, config fetch, latency simulation
-  src/ui/                sign-in screen, HUD, nameplates
+  src/ui/                sign-in screen, HUD, nameplates, mission dialogue / job panel / toasts
 crates/
   game-protocol/         wire contracts, codec, validation, ts-rs export
   game-world/            test map, map loading/validation, polygon geometry
@@ -235,6 +245,7 @@ crates/
   game-vehicle/          vehicle specs and driving model
   game-traffic/          AI traffic: lane network, car following, junction rules, lane geometry
   game-npc/              pedestrians: walk-graph routing, daily schedules, crossing rules, avoidance
+  game-mission/          missions: givers, job generation from map places, per-player stages
   game-core/             ECS simulation, tick scheduler, simulation thread
   game-network/          sessions, ticket check, input admission, snapshot delivery
   game-auth/             Argon2id passwords, signed session tickets, refresh tokens, rate limits

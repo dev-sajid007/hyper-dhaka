@@ -24,4 +24,8 @@ yaw: number, jump: boolean, sprint: boolean,
 /**
  * Enter/exit a vehicle; acts on the false → true transition.
  */
-interact: boolean, };
+interact: boolean, 
+/**
+ * Talk / use (F): givers, doors; acts on the false → true transition.
+ */
+talk: boolean, };

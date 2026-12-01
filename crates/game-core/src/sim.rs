@@ -2,12 +2,13 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
+use game_mission::{Event as MissionEvent, MissionRecord, Missions, PlayerCtx};
 use game_npc::{Crowd, CrowdParams, VehicleSeen, WalkNet};
 use game_physics::PhysicsWorld;
 use game_player::{check_step, step_player_body, PlayerKinematics, Violation};
 use game_protocol::{
-    EntityId, EntityKind, EntityState, Input, MovementConfig, PlayerId, Vec3, VehicleInfo, VehicleModel, VehicleSpec,
-    WorldConfig,
+    EntityId, EntityKind, EntityState, Input, MissionCommand, MovementConfig, PlayerId, ServerMessage, Vec3,
+    VehicleInfo, VehicleModel, VehicleSpec, WorldConfig,
 };
 use game_protocol::{GameClock, NpcInfo, Quat, WalkGraph};
 use game_traffic::{CarSpec, Network, NetworkError, Obstacle, Traffic};
@@ -47,11 +48,20 @@ pub struct Identity {
     pub key: String,
     pub name: String,
     pub guest: bool,
+    /// Stored mission totals (accounts): completed count and taka earned.
+    pub missions_completed: u32,
+    pub missions_earned: u64,
 }
 
 impl Identity {
     pub fn guest(n: u32) -> Self {
-        Self { key: format!("guest:test-{n}"), name: format!("guest-{n}"), guest: true }
+        Self {
+            key: format!("guest:test-{n}"),
+            name: format!("guest-{n}"),
+            guest: true,
+            missions_completed: 0,
+            missions_earned: 0,
+        }
     }
 }
 
@@ -87,13 +97,19 @@ impl Vehicle {
 }
 
 /// A pedestrian (only while outdoors).
-#[derive(Component, Debug, Clone, Copy)]
+#[derive(Component, Debug, Clone)]
 pub struct Npc {
     pub info: NpcInfo,
     pub position: Vec3,
     pub facing: f32,
     pub velocity: Vec3,
+    /// Shown over the head (givers, passengers).
+    pub name: Option<String>,
 }
+
+/// Players who pressed talk (F) this tick.
+#[derive(Resource, Default)]
+struct Talked(Vec<EntityId>);
 
 /// AI cars taken over by a player this tick (traffic keys).
 #[derive(Resource, Default)]
@@ -120,6 +136,7 @@ pub struct InputQueue {
     dropped: u64,
     /// `interact` of the last consumed input, for edge detection.
     prev_interact: bool,
+    prev_talk: bool,
 }
 
 #[derive(Resource)]
@@ -180,12 +197,15 @@ fn exit_candidates(v: &Vehicle, player_radius: f32) -> [Vec3; 4] {
     [at(-rx * side, -rz * side), at(rx * side, rz * side), at(-fx * end, -fz * end), at(fx * end, fz * end)]
 }
 
+// ECS systems take their resources and queries as parameters.
+#[allow(clippy::too_many_arguments)]
 fn simulate(
     mut physics: ResMut<Physics>,
     movement: Res<Movement>,
     dt: Res<FixedDt>,
     mut diagnostics: ResMut<Diagnostics>,
     mut hijacked: ResMut<Hijacked>,
+    mut talked: ResMut<Talked>,
     mut players: PlayerQuery,
     mut vehicles: Query<(Entity, &NetId, &mut Vehicle)>,
 ) {
@@ -210,8 +230,12 @@ fn simulate(
                 None => (Input { jump: false, ..queue.last }, false),
             };
             let pressed = fresh && input.interact && !queue.prev_interact;
+            if fresh && input.talk && !queue.prev_talk {
+                talked.0.push(id);
+            }
             if fresh {
                 queue.prev_interact = input.interact;
+                queue.prev_talk = input.talk;
             }
 
             if pressed {
@@ -340,6 +364,12 @@ pub struct Simulation {
     traffic: Option<TrafficSim>,
     clock: GameClock,
     crowd: Option<CrowdSim>,
+    missions: Option<Missions>,
+    /// Static NPCs owned by the mission system: (entity id, ECS entity, remove at tick).
+    mission_npcs: HashMap<String, (EntityId, Entity, Option<u32>)>,
+    /// Messages for individual players (mission state, dialogue, notices).
+    player_msgs: Vec<(PlayerId, ServerMessage)>,
+    mission_records: Vec<(MissionRecord, bool)>,
 }
 
 struct CrowdSim {
@@ -364,6 +394,7 @@ impl Simulation {
         world.insert_resource(FixedDt(1.0 / tick_hz as f32));
         world.insert_resource(Diagnostics::default());
         world.insert_resource(Hijacked::default());
+        world.insert_resource(Talked::default());
         let mut schedule = Schedule::default();
         schedule.add_systems(simulate);
         let mut sim = Self {
@@ -380,6 +411,10 @@ impl Simulation {
             traffic: None,
             clock: GameClock { day_length_ms: 48 * 60 * 1000, start_minute: 8 * 60 },
             crowd: None,
+            missions: None,
+            mission_npcs: HashMap::new(),
+            player_msgs: Vec::new(),
+            mission_records: Vec::new(),
         };
         for v in &world_cfg.vehicles {
             sim.spawn_vehicle(game_vehicle::spec(v.model), v.position, v.yaw);
@@ -488,8 +523,11 @@ impl Simulation {
             }
         }
         self.next_entity += 1;
-        let info = NpcInfo { look, activity: game_protocol::NpcActivity::Walking };
-        let e = self.world.spawn((NetId(id), Npc { info, position: pos, facing: 0.0, velocity: Vec3::ZERO })).id();
+        let info = NpcInfo { look, activity: game_protocol::NpcActivity::Walking, giver: false };
+        let e = self
+            .world
+            .spawn((NetId(id), Npc { info, position: pos, facing: 0.0, velocity: Vec3::ZERO, name: None }))
+            .id();
         if let Some(c) = self.crowd.as_mut() {
             c.npcs.insert(key, (id, e));
         }
@@ -580,6 +618,143 @@ impl Simulation {
             }
         }
         self.crowd = Some(cs);
+    }
+
+    /// Start missions: givers stand near the spawns, jobs come from `walk`'s places.
+    pub fn enable_missions(&mut self, walk: &WalkGraph, seed: u64) {
+        let missions = Missions::new(walk, &self.spawns, seed);
+        let givers: Vec<_> = missions.givers.clone();
+        self.missions = Some(missions);
+        for (i, g) in givers.iter().enumerate() {
+            let info = NpcInfo { look: g.look, activity: game_protocol::NpcActivity::Idle, giver: true };
+            if let Some((id, e)) = self.spawn_static_npc(info, g.pos, g.facing, Some(g.name.clone())) {
+                self.mission_npcs.insert(format!("giver-{i}"), (id, e, None));
+            }
+        }
+        // Players already connected join the mission system.
+        let joined: Vec<(PlayerId, Entity)> = self.players.iter().map(|(p, e)| (*p, *e)).collect();
+        for (p, e) in joined {
+            if let Some(i) = self.world.get::<Identity>(e).cloned() {
+                let events =
+                    self.missions.as_mut().unwrap().join(&i.key, !i.guest, i.missions_completed, i.missions_earned);
+                self.handle_mission_events(p, &i.key, events);
+            }
+        }
+    }
+
+    fn spawn_static_npc(
+        &mut self,
+        info: NpcInfo,
+        p: [f32; 2],
+        facing: f32,
+        name: Option<String>,
+    ) -> Option<(EntityId, Entity)> {
+        let pos = Vec3::new(p[0], 0.0, p[1]);
+        let id = self.next_entity;
+        self.next_entity += 1;
+        self.world.resource_mut::<Physics>().0.add_npc(id, pos);
+        let e = self.world.spawn((NetId(id), Npc { info, position: pos, facing, velocity: Vec3::ZERO, name })).id();
+        Some((id, e))
+    }
+
+    fn despawn_static_npc(&mut self, key: &str) {
+        if let Some((id, e, _)) = self.mission_npcs.remove(key) {
+            self.world.resource_mut::<Physics>().0.remove_npc(id);
+            self.world.despawn(e);
+            self.removed.push(id);
+        }
+    }
+
+    /// A mission command from `player`.
+    pub fn mission_command(&mut self, player: PlayerId, cmd: MissionCommand) {
+        let Some(&e) = self.players.get(&player) else { return };
+        let Some(key) = self.world.get::<Identity>(e).map(|i| i.key.clone()) else { return };
+        let ctx = self.player_ctx(e, false);
+        if let (Some(m), Some(ctx)) = (self.missions.as_mut(), ctx) {
+            let events = m.command(&key, cmd, ctx);
+            self.handle_mission_events(player, &key, events);
+        }
+    }
+
+    fn player_ctx(&self, e: Entity, talk: bool) -> Option<PlayerCtx> {
+        let k = self.world.get::<Kinematics>(e)?.0;
+        let seat = self.world.get::<Seat>(e).and_then(|s| s.0);
+        let driving = seat.and_then(|vid| {
+            let ve = *self.vehicles.get(&vid)?;
+            let v = self.world.get::<Vehicle>(ve)?;
+            Some((vid, v.kin.speed.abs()))
+        });
+        Some(PlayerCtx { pos: [k.position.x, k.position.z], driving, talk_pressed: talk, t_ms: self.now_ms() })
+    }
+
+    fn step_missions(&mut self) {
+        let talked = std::mem::take(&mut self.world.resource_mut::<Talked>().0);
+        // Passengers who got out disappear after a few seconds.
+        let tick = self.tick;
+        let expired: Vec<String> =
+            self.mission_npcs.iter().filter(|(_, v)| v.2.is_some_and(|t| tick >= t)).map(|(k, _)| k.clone()).collect();
+        for k in expired {
+            self.despawn_static_npc(&k);
+        }
+        if self.missions.is_none() {
+            return;
+        }
+        let players: Vec<(PlayerId, Entity)> = self.players.iter().map(|(p, e)| (*p, *e)).collect();
+        let heartbeat = tick.is_multiple_of(self.tick_hz * 5);
+        for (p, e) in players {
+            let Some(key) = self.world.get::<Identity>(e).map(|i| i.key.clone()) else { continue };
+            let net = self.world.get::<NetId>(e).map(|n| n.0);
+            let talk = net.is_some_and(|n| talked.contains(&n));
+            let Some(ctx) = self.player_ctx(e, talk) else { continue };
+            let m = self.missions.as_mut().unwrap();
+            let mut events = m.update(&key, ctx);
+            if heartbeat && !events.iter().any(|ev| matches!(ev, MissionEvent::State(_))) {
+                if let Some(st) = m.state(&key) {
+                    events.push(MissionEvent::State(st));
+                }
+            }
+            self.handle_mission_events(p, &key, events);
+        }
+    }
+
+    fn handle_mission_events(&mut self, player: PlayerId, key: &str, events: Vec<MissionEvent>) {
+        let account = self.missions.as_ref().is_some_and(|m| m.is_account(key));
+        for ev in events {
+            match ev {
+                MissionEvent::State(s) => self.player_msgs.push((player, ServerMessage::Missions(s))),
+                MissionEvent::Dialogue(d) => self.player_msgs.push((player, ServerMessage::Dialogue(d))),
+                MissionEvent::Notice(n) => self.player_msgs.push((player, ServerMessage::MissionNotice(n))),
+                MissionEvent::Record(r) => self.mission_records.push((r, account)),
+                MissionEvent::PassengerWaiting { id, pos, look } => {
+                    let info = NpcInfo { look, activity: game_protocol::NpcActivity::Idle, giver: false };
+                    if let Some((nid, e)) = self.spawn_static_npc(info, pos, 0.0, Some("Passenger".into())) {
+                        self.mission_npcs.insert(format!("passenger-{id}"), (nid, e, None));
+                    }
+                }
+                MissionEvent::PassengerBoarded { id } => self.despawn_static_npc(&format!("passenger-{id}")),
+                MissionEvent::PassengerAlighted { id, pos, look } => {
+                    let info = NpcInfo { look, activity: game_protocol::NpcActivity::Idle, giver: false };
+                    // Step out beside the vehicle, then leave after a few seconds.
+                    let at = [pos[0] + 2.2, pos[1]];
+                    let blocked = self.world.resource::<Physics>().0.inside_solid(Vec3::new(at[0], 0.0, at[1]));
+                    let at = if blocked { [pos[0] - 2.2, pos[1]] } else { at };
+                    if let Some((nid, e)) = self.spawn_static_npc(info, at, 0.0, None) {
+                        let until = self.tick + self.tick_hz * 5;
+                        self.mission_npcs.insert(format!("alighted-{id}"), (nid, e, Some(until)));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Messages for individual players produced since the last call.
+    pub fn take_player_messages(&mut self) -> Vec<(PlayerId, ServerMessage)> {
+        std::mem::take(&mut self.player_msgs)
+    }
+
+    /// Finished missions since the last call, with whether the player has an account.
+    pub fn take_mission_records(&mut self) -> Vec<(MissionRecord, bool)> {
+        std::mem::take(&mut self.mission_records)
     }
 
     pub fn traffic_count(&self) -> usize {
@@ -872,12 +1047,29 @@ impl Simulation {
             .id();
         self.world.resource_mut::<Physics>().0.add_player(entity, spawn);
         self.players.insert(player, e);
+        let (key, guest, done, earned) = {
+            let i = self.world.get::<Identity>(e).expect("identity");
+            (i.key.clone(), i.guest, i.missions_completed, i.missions_earned)
+        };
+        if let Some(m) = self.missions.as_mut() {
+            let events = m.join(&key, !guest, done, earned);
+            self.handle_mission_events(player, &key, events);
+        }
         Spawned { player, entity }
     }
 
     /// Remove a player's entity; returns false if it was already gone. A
     /// driver's vehicle is left parked where it is.
     pub fn despawn_player(&mut self, player: PlayerId) -> bool {
+        let Some(&e) = self.players.get(&player) else { return false };
+        if let Some(key) = self.world.get::<Identity>(e).map(|i| i.key.clone()) {
+            let t = self.now_ms();
+            if let Some(m) = self.missions.as_mut() {
+                let events = m.leave(&key, t);
+                self.handle_mission_events(player, &key, events);
+            }
+        }
+        self.player_msgs.retain(|(p, _)| *p != player);
         let Some(e) = self.players.remove(&player) else { return false };
         if let Some(net) = self.world.get::<NetId>(e).copied() {
             self.removed.push(net.0);
@@ -917,6 +1109,7 @@ impl Simulation {
         self.schedule.run(&mut self.world);
         self.step_traffic();
         self.step_npcs();
+        self.step_missions();
         // One query-structure rebuild for everything that moved in bulk.
         let moves = self.npc_moves();
         self.world.resource_mut::<Physics>().0.set_npc_positions(&moves);
@@ -967,7 +1160,7 @@ impl Simulation {
             velocity: n.velocity,
             vehicle: None,
             seat: None,
-            name: None,
+            name: n.name.clone(),
             npc: Some(n.info),
         }));
         out.sort_by_key(|e| e.id);
@@ -1025,7 +1218,7 @@ mod tests {
     }
 
     fn fwd(seq: u32) -> Input {
-        Input { seq, move_x: 0.0, move_z: 1.0, yaw: 0.0, jump: false, sprint: false, interact: false }
+        Input { seq, move_x: 0.0, move_z: 1.0, yaw: 0.0, jump: false, sprint: false, interact: false, talk: false }
     }
 
     #[test]
@@ -1058,6 +1251,7 @@ mod tests {
             jump: false,
             sprint: true,
             interact: false,
+            talk: false,
         };
         for seq in 1..=90 {
             s.push_input(a.player, Input { seq, ..toward });
@@ -1093,7 +1287,16 @@ mod tests {
             let yaw = (-dx).atan2(-dz);
             s.push_input(
                 p,
-                Input { seq: *seq, move_x: 0.0, move_z: 1.0, yaw, jump: false, sprint: false, interact: false },
+                Input {
+                    seq: *seq,
+                    move_x: 0.0,
+                    move_z: 1.0,
+                    yaw,
+                    jump: false,
+                    sprint: false,
+                    interact: false,
+                    talk: false,
+                },
             );
             s.step();
         }
@@ -1187,6 +1390,102 @@ mod tests {
         assert!(s.vehicle_state(car).is_none());
     }
 
+    /// Places around the test-yard spawns: a shop, a CNG stand and homes.
+    fn yard_walk() -> game_protocol::WalkGraph {
+        use game_protocol::{Poi, PoiKind, WalkGraph};
+        let mut nodes = Vec::new();
+        let mut pois = Vec::new();
+        let mut add = |kind: PoiKind, x: f32, z: f32| {
+            nodes.push([x, z]);
+            pois.push(Poi { kind, node: (nodes.len() - 1) as u32, door: [x, z] });
+        };
+        add(PoiKind::Shop, -4.0, 18.0);
+        add(PoiKind::Transit, 4.0, 18.0);
+        add(PoiKind::Home, 10.0, 22.0);
+        add(PoiKind::Home, -4.0, 40.0);
+        add(PoiKind::Home, 30.0, 15.0);
+        add(PoiKind::Shop, -30.0, 30.0);
+        // 62 m from the shop: far enough for a delivery job.
+        add(PoiKind::Home, 45.0, -20.0);
+        WalkGraph { format_version: 1, nodes, edges: vec![], pois }
+    }
+
+    fn talk_at(s: &mut Simulation, p: PlayerId, seq: &mut u32) {
+        *seq += 1;
+        s.push_input(p, Input { seq: *seq, talk: true, ..Input::default() });
+        s.step();
+        *seq += 1;
+        s.push_input(p, Input { seq: *seq, talk: false, ..Input::default() });
+        s.step();
+    }
+
+    #[test]
+    fn talk_to_a_giver_accept_and_deliver_a_parcel() {
+        use game_protocol::{MissionAction, MissionCommand, MissionOutcome};
+        let mut s = sim();
+        s.enable_missions(&yard_walk(), 4);
+        let a = s.spawn_player();
+        // Initial mission state for the new player.
+        let msgs = s.take_player_messages();
+        assert!(msgs
+            .iter()
+            .any(|(p, m)| *p == a.player && matches!(m, ServerMessage::Missions(st) if st.active.is_none())));
+        // Givers are named NPC entities.
+        let givers: Vec<EntityState> =
+            s.entity_states().into_iter().filter(|e| e.npc.is_some_and(|n| n.giver)).collect();
+        assert_eq!(givers.len(), 3);
+        assert!(givers.iter().all(|g| g.name.as_deref().is_some_and(|n| n.contains('('))));
+        let shop = givers.iter().find(|g| g.name.as_deref().unwrap().contains("shopkeeper")).unwrap().position;
+
+        let mut seq = 0;
+        walk_to(&mut s, a.player, shop, &mut seq);
+        talk_at(&mut s, a.player, &mut seq);
+        let offers = s
+            .take_player_messages()
+            .into_iter()
+            .find_map(|(_, m)| if let ServerMessage::Dialogue(d) = m { Some(d.offers) } else { None })
+            .expect("dialogue");
+        assert!(!offers.is_empty());
+        s.mission_command(a.player, MissionCommand { action: MissionAction::Accept, offer: Some(offers[0].id) });
+        let active = s
+            .take_player_messages()
+            .into_iter()
+            .find_map(|(_, m)| if let ServerMessage::Missions(st) = m { st.active } else { None })
+            .expect("active mission");
+        let door = active.stages[0].target;
+        for _ in 0..3 {
+            walk_to(&mut s, a.player, door, &mut seq);
+        }
+        // walk_to stops within 2 m; step closer.
+        for _ in 0..30 {
+            let me = s.player_state(a.player).unwrap().position;
+            if (me.x - door.x).hypot(me.z - door.z) < 1.5 {
+                break;
+            }
+            seq += 1;
+            let yaw = (-(door.x - me.x)).atan2(-(door.z - me.z));
+            s.push_input(a.player, Input { seq, move_z: 0.5, yaw, ..Input::default() });
+            s.step();
+        }
+        talk_at(&mut s, a.player, &mut seq);
+        let msgs = s.take_player_messages();
+        let notice = msgs
+            .iter()
+            .find_map(|(_, m)| if let ServerMessage::MissionNotice(n) = m { Some(n.clone()) } else { None })
+            .unwrap_or_else(|| {
+                panic!("no notice; player at {:?}, door {door:?}", s.player_state(a.player).unwrap().position)
+            });
+        assert_eq!(notice.outcome, MissionOutcome::Completed);
+        assert!(notice.paid >= offers[0].reward);
+        let records = s.take_mission_records();
+        assert_eq!(records.len(), 1);
+        assert!(!records[0].1, "guests are not persisted");
+        // Another player sees their own (empty) mission state only.
+        let b = s.spawn_player();
+        let msgs = s.take_player_messages();
+        assert!(msgs.iter().all(|(p, _)| *p == b.player));
+    }
+
     #[test]
     fn enter_drive_and_exit_a_vehicle() {
         let mut s = sim();
@@ -1195,7 +1494,16 @@ mod tests {
         let mut seq = 0;
         let (k, _) = s.vehicle_state(car).unwrap();
         walk_to(&mut s, a.player, k.position, &mut seq);
-        let idle = Input { seq: 0, move_x: 0.0, move_z: 0.0, yaw: 0.0, jump: false, sprint: false, interact: false };
+        let idle = Input {
+            seq: 0,
+            move_x: 0.0,
+            move_z: 0.0,
+            yaw: 0.0,
+            jump: false,
+            sprint: false,
+            interact: false,
+            talk: false,
+        };
         press(&mut s, a.player, &mut seq, idle);
         assert_eq!(s.seat_of(a.player), Some(car));
         assert_eq!(s.vehicle_state(car).unwrap().1, Some(a.entity));
@@ -1253,7 +1561,16 @@ mod tests {
         let car = s.vehicle_ids()[0];
         let a = s.spawn_player();
         let b = s.spawn_player();
-        let idle = Input { seq: 0, move_x: 0.0, move_z: 0.0, yaw: 0.0, jump: false, sprint: false, interact: false };
+        let idle = Input {
+            seq: 0,
+            move_x: 0.0,
+            move_z: 0.0,
+            yaw: 0.0,
+            jump: false,
+            sprint: false,
+            interact: false,
+            talk: false,
+        };
         let mut seq_a = 0;
         press(&mut s, a.player, &mut seq_a, idle);
         assert_eq!(s.seat_of(a.player), None, "spawn is > 3.5 m from every vehicle");

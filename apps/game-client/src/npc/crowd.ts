@@ -134,6 +134,30 @@ export class NpcCrowd {
     }
   }
 
+  has(id: number): boolean {
+    return this.npcs.has(id);
+  }
+
+  /** Mission givers (from the latest snapshot). */
+  givers(): { id: number; name: string; x: number; z: number }[] {
+    const out = [];
+    for (const [id, n] of this.npcs) {
+      if (n.latest.npc?.giver && n.latest.name) out.push({ id, name: n.latest.name, x: n.latest.position.x, z: n.latest.position.z });
+    }
+    return out;
+  }
+
+  /** Named NPCs drawn as characters, at their interpolated positions (for nameplates). */
+  named(sampleAt: number): { id: number; name: string; pos: Vec3 }[] {
+    const out = [];
+    for (const [id, n] of this.npcs) {
+      if (!n.avatar || !n.latest.name) continue;
+      const s = n.buffer.sample(sampleAt);
+      if (s) out.push({ id, name: n.latest.name, pos: s.position });
+    }
+    return out;
+  }
+
   clear(): void {
     for (const n of this.npcs.values()) n.avatar?.dispose();
     this.npcs.clear();

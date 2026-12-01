@@ -3,4 +3,4 @@
 /**
  * What an NPC is doing (drives its animation).
  */
-export type NpcActivity = "walking" | "waiting" | "crossing" | "fleeing";
+export type NpcActivity = "walking" | "waiting" | "crossing" | "fleeing" | "idle";

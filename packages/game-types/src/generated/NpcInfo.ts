@@ -8,4 +8,8 @@ export type NpcInfo = {
 /**
  * Appearance seed (outfit, build).
  */
-look: number, activity: NpcActivity, };
+look: number, activity: NpcActivity, 
+/**
+ * Offers missions when talked to.
+ */
+giver: boolean, };

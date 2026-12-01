@@ -211,7 +211,7 @@ mod tests {
     }
 
     fn forward(seq: u32) -> Input {
-        Input { seq, move_x: 0.0, move_z: 1.0, yaw: 0.0, jump: false, sprint: false, interact: false }
+        Input { seq, move_x: 0.0, move_z: 1.0, yaw: 0.0, jump: false, sprint: false, interact: false, talk: false }
     }
 
     fn idle() -> Input {

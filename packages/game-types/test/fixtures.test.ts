@@ -38,12 +38,21 @@ describe("server fixtures decode into generated types", () => {
     expect(v.name).toBeNull();
     const n = m.entities[2]!;
     expect(n.kind).toBe("npc");
-    expect(n.npc).toEqual({ look: 40123, activity: "crossing" });
+    expect(n.npc).toEqual({ look: 40123, activity: "crossing", giver: true });
   });
 
   it("error and pong", () => {
     expect(decode(read("server_error"))).toEqual({ type: "error", code: "unsupported_version", message: "expected 5" });
     expect(decode(read("server_pong"))).toEqual({ type: "pong", nonce: 7 });
+    const ms = decode(read("server_missions")) as ServerMessage;
+    if (ms.type !== "missions") throw new Error("wrong type");
+    expect(ms.active?.stages[0]?.goal).toBe("interact");
+    expect(ms.active?.deadlineMs).toBe(123456);
+    expect(ms.earned).toBe(245);
+    const d = decode(read("server_dialogue")) as ServerMessage;
+    if (d.type !== "dialogue") throw new Error("wrong type");
+    expect(d.offers[0]).toMatchObject({ kind: "passenger", reward: 120, timeLimitS: null });
+    expect(decode(read("server_mission_notice"))).toMatchObject({ type: "missionNotice", outcome: "completed", paid: 100 });
   });
 });
 
@@ -57,11 +66,13 @@ describe("client encoding", () => {
     jump: true,
     sprint: false,
     interact: true,
+    talk: true,
   };
   const hello: ClientMessage = { type: "hello", version: PROTOCOL_VERSION, sessionTicket: "hd1.payload.sig" };
 
   it("Rust client fixtures decode to the same values", () => {
     expect(decode(read("client_input"))).toEqual(input);
+    expect(decode(read("client_mission"))).toEqual({ type: "mission", action: "accept", offer: 2 });
     expect(decode(read("client_hello"))).toEqual(hello);
   });
 

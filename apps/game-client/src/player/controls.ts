@@ -68,7 +68,7 @@ export class Controls {
     return p - n;
   }
 
-  sample(): MoveInput & { interact: boolean } {
+  sample(): MoveInput & { interact: boolean; talk: boolean } {
     return {
       moveX: this.axis(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]),
       moveZ: this.axis(["KeyS", "ArrowDown"], ["KeyW", "ArrowUp"]),
@@ -76,6 +76,7 @@ export class Controls {
       jump: this.keys.has("Space"),
       sprint: this.keys.has("ShiftLeft") || this.keys.has("ShiftRight"),
       interact: this.keys.has("KeyE"),
+      talk: this.keys.has("KeyF"),
     };
   }
 

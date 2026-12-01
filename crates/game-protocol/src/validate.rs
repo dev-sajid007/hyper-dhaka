@@ -43,7 +43,7 @@ mod tests {
     use super::*;
 
     fn input() -> Input {
-        Input { seq: 1, move_x: 0.5, move_z: -1.0, yaw: 3.0, jump: false, sprint: true, interact: false }
+        Input { seq: 1, move_x: 0.5, move_z: -1.0, yaw: 3.0, jump: false, sprint: true, interact: false, talk: false }
     }
 
     #[test]

@@ -56,6 +56,7 @@ fn trajectory() -> (Value, u32) {
                 jump: false,
                 sprint: next() % 2 == 0,
                 interact: false,
+                talk: false,
             };
         }
         let this = Input { seq, jump: next() % 25 == 0, ..input };

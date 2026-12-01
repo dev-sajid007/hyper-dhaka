@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { PRESET_NAMES, PRESETS, type PresetName } from "../engine/graphics";
 import type { HudStore } from "./hudStore";
+import { Dialogue, JobPanel, taka, Toast } from "./MissionUi";
 
 const STATE_LABEL: Record<string, string> = {
   loading: "Loading",
@@ -84,6 +85,11 @@ export function Hud({ store }: { store: HudStore }) {
             {s.playerName}
             {s.guest ? <span className="badge">guest</span> : null}
           </span>
+          {s.wallet ? (
+            <span className="wallet" title={`${s.wallet.completed} jobs completed`}>
+              {taka(s.wallet.earned)} · {s.wallet.completed} jobs
+            </span>
+          ) : null}
           <button type="button" onClick={store.logout}>
             {s.guest ? "Leave" : "Sign out"}
           </button>
@@ -105,6 +111,9 @@ export function Hud({ store }: { store: HudStore }) {
           </button>
         </div>
       ) : null}
+      <JobPanel s={s} store={store} />
+      <Dialogue s={s} store={store} />
+      <Toast s={s} />
       {s.speedKmh !== null ? <div className="speedo">{Math.round(s.speedKmh)} km/h</div> : null}
       {s.prompt ? <div className="prompt">{s.prompt}</div> : null}
       {s.attribution ? (
@@ -113,7 +122,7 @@ export function Hud({ store }: { store: HudStore }) {
         </a>
       ) : null}
       {!s.pointerLocked && ok ? (
-        <div className="hint">Click to look around · WASD move · Shift sprint · Space jump · E drive · Wheel zoom · Esc release mouse</div>
+        <div className="hint">Click to look around · WASD move · Shift sprint · Space jump · E drive · F talk · Wheel zoom · Esc release mouse</div>
       ) : null}
     </>
   );

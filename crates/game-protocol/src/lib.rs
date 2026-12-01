@@ -12,6 +12,7 @@ mod codec;
 mod config;
 mod map;
 mod messages;
+mod mission;
 mod npc;
 mod traffic;
 mod validate;
@@ -25,6 +26,10 @@ pub use map::{
     MAP_FORMAT_VERSION,
 };
 pub use messages::*;
+pub use mission::{
+    ActiveMission, GiverDialogue, MissionAction, MissionCommand, MissionKind, MissionNotice, MissionOffer,
+    MissionOutcome, MissionStage, MissionState, StageGoal, MAX_MISSION_OFFERS,
+};
 pub use npc::{GameClock, NpcActivity, NpcInfo, Poi, PoiKind, WalkEdge, WalkGraph, WalkKind, DAY_MINUTES};
 pub use traffic::{
     JunctionControl, SignalHead, SignalLight, SignalPlan, TrafficJunction, TrafficLane, TrafficNetwork, Turn,
@@ -46,7 +51,9 @@ pub use vehicle::{VehicleInfo, VehicleModel, VehicleSpawn, VehicleSpec};
 /// model, and signal timing derived from the snapshot tick.
 /// v7 (M09): NPC pedestrians (`EntityKind::Npc`, `EntityState.npc`) and the
 /// game clock (`PublicConfig.clock`).
-pub const PROTOCOL_VERSION: u16 = 7;
+/// v8 (M10): missions (`input.talk`, `mission` command; `missions`,
+/// `dialogue` and `missionNotice` messages) and giver NPCs.
+pub const PROTOCOL_VERSION: u16 = 8;
 
 /// Maximum accepted size of a single client→server message, in bytes.
 pub const MAX_CLIENT_MESSAGE_BYTES: usize = 4096;

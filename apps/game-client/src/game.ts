@@ -8,6 +8,7 @@ import {
 import type {
   EntityState,
   Input,
+  MissionState,
   PublicConfig,
   ServerMessage,
   Snapshot,
@@ -29,8 +30,9 @@ import { Humanoid, paletteFor } from "./player/humanoid";
 import { InterpolationBuffer, ServerClock } from "./player/interpolation";
 import { floorHeight, fromServer, wrapAngle, yawOfQuat, type CollisionPrism } from "./player/movement";
 import { Predictor } from "./player/prediction";
-import type { HudStore } from "./ui/hudStore";
+import type { HudStore, JobView } from "./ui/hudStore";
 import { Nameplates } from "./ui/nameplates";
+import { MissionMarker } from "./mission/marker";
 import { NpcCrowd } from "./npc/crowd";
 import { SignalHeads } from "./traffic/signals";
 import { fetchManifest, fetchTraffic, MapStreamer } from "./world/mapStream";
@@ -62,6 +64,8 @@ interface RemoteVehicle {
   latest: EntityState;
 }
 
+/** Must match `TALK_RADIUS` in crates/game-mission. */
+const TALK_RADIUS = 3;
 /** Must match `ENTER_RADIUS` in crates/game-core. */
 const ENTER_RADIUS = 3.5;
 /** Must match `EXIT_MAX_SPEED` in crates/game-core. */
@@ -156,6 +160,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
 
   let preset: PresetName = "medium";
   const crowd = new NpcCrowd(scene, shadows, config.movement);
+  const marker = new MissionMarker(scene, session.nameplateLayer);
+  let missionState: MissionState | null = null;
   const applyPreset = (name: PresetName) => {
     preset = name;
     const p = PRESETS[name];
@@ -251,6 +257,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     collision.players = [];
     collision.vehicles = [];
     crowd.clear();
+    missionState = null;
+    marker.set(null);
+    hud.set({ job: null, dialogue: null });
   }
 
   function handleMessage(msg: ServerMessage, at: number): void {
@@ -269,6 +278,23 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
       }
       case "error":
         hud.set({ detail: `${msg.code}: ${msg.message}` });
+        break;
+      case "missions": {
+        missionState = msg;
+        const a = msg.active;
+        const stage = a ? a.stages[a.current] : undefined;
+        marker.set(stage ? { x: stage.target.x, z: stage.target.z } : null);
+        hud.set({ wallet: { completed: msg.completed, earned: msg.earned } });
+        if (a) hud.set({ dialogue: null });
+        break;
+      }
+      case "dialogue":
+        hud.set({ dialogue: msg });
+        // Free the mouse so the player can click an offer.
+        if (document.pointerLockElement) document.exitPointerLock();
+        break;
+      case "missionNotice":
+        hud.set({ notice: { ...msg, at: performance.now() }, dialogue: null });
         break;
       case "welcome":
         break;
@@ -535,7 +561,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
 
     const focus = vehiclePredictor?.state ?? predictor?.state ?? { x: 0, z: 0 };
     crowd.update(now, serverNow !== null ? serverNow - interpDelayMs : null, focus, frameDt, isGrounded);
-    nameplates.end((id) => remotes.has(id));
+    if (serverNow !== null) {
+      for (const n of crowd.named(serverNow - interpDelayMs)) nameplates.show(n.id, n.name, n.pos, scene, camera);
+    }
+    marker.update(scene, camera, focus);
+    nameplates.end((id) => remotes.has(id) || crowd.has(id));
     scene.render();
 
     if (now - hudAt > HUD_INTERVAL_MS) {
@@ -554,6 +584,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
           ? `${streamer.lodCounts[0]}+${streamer.lodCounts[1]}${streamer.pendingCount ? ` (+${streamer.pendingCount})` : ""}`
           : "—",
         renderScale: 1 / dynres.scaling,
+        job: jobView(serverNow),
         ...vehicleHud(),
       });
     }
@@ -566,7 +597,42 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
   }
 
+  /** The active job for the HUD: stages, distance to the target, time left. */
+  function jobView(serverNow: number | null): JobView | null {
+    const a = missionState?.active;
+    if (!a) return null;
+    const stage = a.stages[a.current];
+    const at = vehiclePredictor?.state ?? predictor?.state;
+    return {
+      kind: a.kind,
+      title: a.title,
+      stages: a.stages.map((st, i) => ({ text: st.text, done: i < a.current, current: i === a.current })),
+      distanceM: stage && at ? Math.hypot(stage.target.x - at.x, stage.target.z - at.z) : null,
+      secondsLeft: a.deadlineMs != null && serverNow !== null ? (a.deadlineMs - serverNow) / 1000 : null,
+      reward: a.reward,
+      bonus: a.bonus,
+      cargo: a.cargo ?? null,
+    };
+  }
+
+  /** "F — …" when a giver or a talk target is in reach on foot. */
+  function talkPrompt(): string | null {
+    if (!predictor || seat !== null) return null;
+    const me = predictor.state;
+    const a = missionState?.active;
+    const stage = a?.stages[a.current];
+    if (stage && stage.goal === "interact" && Math.hypot(stage.target.x - me.x, stage.target.z - me.z) <= stage.radius) {
+      return `F — ${stage.text.replace(/ \(F\)$/, "")}`;
+    }
+    for (const g of crowd.givers()) {
+      if (Math.hypot(g.x - me.x, g.z - me.z) <= TALK_RADIUS) return `F — Talk to ${g.name}`;
+    }
+    return null;
+  }
+
   function vehicleHud(): { prompt: string | null; speedKmh: number | null } {
+    const talk = talkPrompt();
+    if (talk) return { prompt: talk, speedKmh: null };
     if (vehiclePredictor) {
       const kmh = Math.abs(vehiclePredictor.state.speed) * 3.6;
       const prompt = Math.abs(vehiclePredictor.state.speed) <= EXIT_MAX_SPEED ? "E — Get out" : null;
@@ -581,6 +647,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
   window.addEventListener("resize", onResize);
   connection.connect();
   hud.setActions({
+    accept: (offer) => connection.send({ type: "mission", action: "accept", offer }),
+    decline: () => {
+      hud.set({ dialogue: null });
+      connection.send({ type: "mission", action: "decline", offer: null });
+    },
+    abandon: () => connection.send({ type: "mission", action: "abandon", offer: null }),
     reconnect: () => connection.connect(),
     logout: () => {
       connection.close();
@@ -636,6 +708,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     get signals() {
       return signals ? { heads: signals.count, shown: signals.shown() } : null;
     },
+    get missions() {
+      return missionState;
+    },
+    get givers() {
+      return crowd.givers();
+    },
     get npcs() {
       return { known: crowd.count, rendered: crowd.rendered };
     },
@@ -652,6 +730,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     nameplates.clear();
     streamer?.dispose();
     signals?.dispose();
+    marker.dispose();
     shadows.dispose();
     controls.dispose();
     engine.dispose();

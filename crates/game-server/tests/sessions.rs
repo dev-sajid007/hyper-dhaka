@@ -7,7 +7,7 @@ use std::time::Duration;
 use common::*;
 use futures_util::SinkExt;
 use game_protocol::*;
-use game_server::WorldChoice;
+use game_server::{ServerConfig, WorldChoice};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -139,6 +139,7 @@ async fn rejects_invalid_input_values_and_keeps_session() {
         jump: false,
         sprint: false,
         interact: false,
+        talk: false,
     });
     send(&mut ws, &bad).await;
     expect_error(&mut ws, ErrorCode::InvalidInput).await;
@@ -150,6 +151,7 @@ async fn rejects_invalid_input_values_and_keeps_session() {
         jump: false,
         sprint: false,
         interact: false,
+        talk: false,
     });
     send(&mut ws, &bad).await;
     // Valid input still works and is acknowledged.
@@ -270,6 +272,7 @@ async fn players_cannot_walk_through_each_other() {
                 jump: false,
                 sprint: true,
                 interact: false,
+                talk: false,
             }),
         )
         .await;
@@ -306,7 +309,16 @@ async fn enter_drive_and_exit_over_the_network() {
     let mut seq = 0u32;
     let drive = |seq: &mut u32, move_z: f32, yaw: f32, interact: bool| {
         *seq += 1;
-        ClientMessage::Input(Input { seq: *seq, move_x: 0.0, move_z, yaw, jump: false, sprint: true, interact })
+        ClientMessage::Input(Input {
+            seq: *seq,
+            move_x: 0.0,
+            move_z,
+            yaw,
+            jump: false,
+            sprint: true,
+            interact,
+            talk: false,
+        })
     };
     // Walk to the vehicle.
     let yaw = (-(car.position.x - me.x)).atan2(-(car.position.z - me.z));
@@ -393,5 +405,78 @@ async fn pedestrians_and_the_clock_reach_clients() {
         }
     }
     assert!(saw, "pedestrians near the spawn at 08:00");
+    srv.stop().await;
+}
+
+#[tokio::test]
+async fn talk_to_a_giver_and_take_a_job_over_the_network() {
+    let srv = TestServer::start_config(ServerConfig {
+        world: WorldChoice::Map("mirpur10".into()),
+        traffic_vehicles: 0,
+        npcs: 0,
+        ..test_config()
+    })
+    .await;
+    let (mut ws, welcome) = handshake(&srv.ws_url()).await;
+    let first = next_snapshot(&mut ws).await;
+    let me = first.entities.iter().find(|e| e.id == welcome.entity_id).unwrap().position;
+    let giver = first
+        .entities
+        .iter()
+        .filter(|e| e.npc.is_some_and(|n| n.giver))
+        .min_by(|a, b| {
+            let d = |e: &EntityState| (e.position.x - me.x).hypot(e.position.z - me.z);
+            d(a).total_cmp(&d(b))
+        })
+        .expect("a giver near the spawn")
+        .clone();
+    assert!(giver.name.as_deref().is_some_and(|n| n.contains('(')));
+    // Walk straight at the giver until within talking range.
+    let mut seq = 0;
+    let mut near = false;
+    for _ in 0..400 {
+        let s = next_snapshot(&mut ws).await;
+        let p = s.entities.iter().find(|e| e.id == welcome.entity_id).unwrap().position;
+        let (dx, dz) = (giver.position.x - p.x, giver.position.z - p.z);
+        if dx.hypot(dz) < 2.2 {
+            near = true;
+            break;
+        }
+        seq += 1;
+        let yaw = (-dx).atan2(-dz);
+        send(&mut ws, &ClientMessage::Input(Input { seq, move_z: 0.6, yaw, ..Input::default() })).await;
+    }
+    assert!(near, "reached the giver");
+    for talk in [true, false] {
+        seq += 1;
+        send(&mut ws, &ClientMessage::Input(Input { seq, talk, ..Input::default() })).await;
+    }
+    let offers = loop {
+        match recv(&mut ws).await {
+            Some(ServerMessage::Dialogue(d)) => break d.offers,
+            Some(_) => continue,
+            None => panic!("closed"),
+        }
+    };
+    assert!(!offers.is_empty(), "offers");
+    send(&mut ws, &ClientMessage::Mission(MissionCommand { action: MissionAction::Accept, offer: Some(offers[0].id) }))
+        .await;
+    let active = loop {
+        match recv(&mut ws).await {
+            Some(ServerMessage::Missions(m)) if m.active.is_some() => break m.active.unwrap(),
+            Some(_) => continue,
+            None => panic!("closed"),
+        }
+    };
+    assert_eq!(active.title, offers[0].title);
+    send(&mut ws, &ClientMessage::Mission(MissionCommand { action: MissionAction::Abandon, offer: None })).await;
+    let notice = loop {
+        match recv(&mut ws).await {
+            Some(ServerMessage::MissionNotice(n)) => break n,
+            Some(_) => continue,
+            None => panic!("closed"),
+        }
+    };
+    assert_eq!(notice.outcome, MissionOutcome::Abandoned);
     srv.stop().await;
 }

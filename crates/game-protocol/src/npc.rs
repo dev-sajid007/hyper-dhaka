@@ -43,6 +43,8 @@ pub enum NpcActivity {
     Crossing,
     /// Hurrying out of a vehicle's way.
     Fleeing,
+    /// Standing still (givers, waiting passengers).
+    Idle,
 }
 
 /// NPC-specific part of an entity in a snapshot.
@@ -53,6 +55,9 @@ pub struct NpcInfo {
     /// Appearance seed (outfit, build).
     pub look: u32,
     pub activity: NpcActivity,
+    /// Offers missions when talked to.
+    #[serde(default)]
+    pub giver: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

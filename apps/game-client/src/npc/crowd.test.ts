@@ -14,7 +14,7 @@ const npc = (id: number, x: number, z: number, role = 0): EntityState => ({
   vehicle: null,
   seat: null,
   name: null,
-  npc: { look: (role << 24) | id, activity: "walking" },
+  npc: { look: (role << 24) | id, activity: "walking", giver: false },
 });
 
 describe("npc crowd", () => {

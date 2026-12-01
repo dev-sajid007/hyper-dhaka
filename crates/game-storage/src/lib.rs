@@ -205,6 +205,45 @@ impl Store {
         Ok(())
     }
 
+    /// Record a finished mission. Idempotent: the same `id` twice is a no-op.
+    pub async fn record_mission(
+        &self,
+        id: &str,
+        user: Uuid,
+        kind: &str,
+        outcome: &str,
+        paid_taka: u32,
+        duration_ms: u64,
+    ) -> Result<bool, StoreError> {
+        let r = sqlx::query(
+            "INSERT INTO mission_progress (id, user_id, kind, outcome, paid_taka, duration_ms)
+             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(id)
+        .bind(user)
+        .bind(kind)
+        .bind(outcome)
+        .bind(i32::try_from(paid_taka).unwrap_or(i32::MAX))
+        .bind(i64::try_from(duration_ms).unwrap_or(i64::MAX))
+        .execute(&self.pool)
+        .await?;
+        Ok(r.rows_affected() == 1)
+    }
+
+    /// Completed missions and taka earned by `user`.
+    pub async fn mission_totals(&self, user: Uuid) -> Result<(u32, u64), StoreError> {
+        let row = sqlx::query(
+            "SELECT count(*) FILTER (WHERE outcome = 'completed') AS done, coalesce(sum(paid_taka), 0)::BIGINT AS earned
+             FROM mission_progress WHERE user_id = $1",
+        )
+        .bind(user)
+        .fetch_one(&self.pool)
+        .await?;
+        let done: i64 = row.get("done");
+        let earned: i64 = row.get("earned");
+        Ok((u32::try_from(done).unwrap_or(u32::MAX), u64::try_from(earned).unwrap_or(0)))
+    }
+
     /// Housekeeping: drop tokens expired for over a day.
     pub async fn purge_expired(&self) -> Result<u64, StoreError> {
         let r = sqlx::query("DELETE FROM refresh_tokens WHERE expires_at < now() - interval '1 day'")

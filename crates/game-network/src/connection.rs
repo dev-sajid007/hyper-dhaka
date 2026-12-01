@@ -40,10 +40,14 @@ impl Default for NetLimits {
     }
 }
 
-/// Resolves the `hello` session ticket to an identity, or a rejection
-/// message (sent with `ErrorCode::Unauthorized`). Must be cheap: it runs on
-/// the connection task.
-pub type Authenticator = Arc<dyn Fn(Option<&str>) -> Result<Identity, String> + Send + Sync>;
+/// Resolves the `hello` session ticket to an identity (including stored
+/// mission totals), or a rejection message (sent with
+/// `ErrorCode::Unauthorized`).
+pub type Authenticator = Arc<
+    dyn Fn(Option<String>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Identity, String>> + Send>>
+        + Send
+        + Sync,
+>;
 
 type Sink = SplitSink<WebSocket, Message>;
 type Stream = SplitStream<WebSocket>;
@@ -130,7 +134,7 @@ pub async fn run_connection(socket: WebSocket, sim: SimClient, limits: NetLimits
         send_error_and_close(&mut sink, ErrorCode::UnsupportedVersion, &msg).await;
         return;
     }
-    let identity = match auth(hello.session_ticket.as_deref()) {
+    let identity = match auth(hello.session_ticket.clone()).await {
         Ok(identity) => identity,
         Err(msg) => {
             sim.metrics().auth_rejected.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -201,6 +205,8 @@ async fn read_loop(
 ) -> Option<(ErrorCode, String)> {
     let metrics = sim.metrics().clone();
     let mut gate = InputGate::new(limits.max_input_rate, Instant::now());
+    // Mission commands come from UI clicks: a few per second at most.
+    let mut mission_bucket = crate::gate::TokenBucket::new(5, Instant::now());
     let mut notice = Throttle::new(Duration::from_secs(1));
     let mut violations = 0u32;
     use std::sync::atomic::Ordering::Relaxed;
@@ -231,6 +237,16 @@ async fn read_loop(
         };
         match msg {
             ClientMessage::Hello(_) => return Some((ErrorCode::ProtocolViolation, "duplicate hello".into())),
+            ClientMessage::Mission(cmd) => {
+                if !mission_bucket.try_take(Instant::now()) {
+                    violations += 1;
+                    if violations > limits.max_violations {
+                        return Some((ErrorCode::RateLimited, "too many mission commands".into()));
+                    }
+                    continue;
+                }
+                let _ = sim.try_mission(player, cmd);
+            }
             ClientMessage::Ping(p) => {
                 if let Ok(bytes) = encode_server(&ServerMessage::Pong(Pong { nonce: p.nonce })) {
                     let _ = out_tx.try_send(bytes);

@@ -166,7 +166,7 @@ async fn bot(server: String, http: reqwest::Client, totals: Arc<Totals>, until: 
         }
         seq += 1;
         let jump = rand::thread_rng().gen_bool(0.01);
-        let input = Input { seq, move_x: 0.0, move_z: -1.0, yaw, jump, sprint, interact: false };
+        let input = Input { seq, move_x: 0.0, move_z: -1.0, yaw, jump, sprint, interact: false, talk: false };
         if tx.send(Message::Binary(encode_client(&ClientMessage::Input(input)).unwrap().into())).await.is_err() {
             break;
         }

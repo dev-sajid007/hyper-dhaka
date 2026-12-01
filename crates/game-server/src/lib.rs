@@ -130,12 +130,38 @@ impl Server {
             });
         }
 
+        // Finished missions of signed-in players go to the database off the
+        // simulation thread; results are idempotent by mission id.
+        let mission_sink = auth.store().cloned().map(|store| {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<game_mission::MissionRecord>();
+            tokio::spawn(async move {
+                while let Some(r) = rx.recv().await {
+                    let Ok(user) = r.player.parse::<uuid::Uuid>() else { continue };
+                    let kind = match r.kind {
+                        game_protocol::MissionKind::Delivery => "delivery",
+                        game_protocol::MissionKind::Passenger => "passenger",
+                        game_protocol::MissionKind::Errand => "errand",
+                    };
+                    let outcome = match r.outcome {
+                        game_protocol::MissionOutcome::Completed => "completed",
+                        game_protocol::MissionOutcome::Failed => "failed",
+                        game_protocol::MissionOutcome::Abandoned => "abandoned",
+                    };
+                    let duration = r.finished_ms.saturating_sub(r.started_ms);
+                    if let Err(e) = store.record_mission(&r.id, user, kind, outcome, r.paid, duration).await {
+                        tracing::error!(mission = %r.id, "could not record mission: {e}");
+                    }
+                }
+            });
+            tx
+        });
         let sim_config = SimConfig {
             tick_hz: config.tick_hz,
             snapshot_hz: config.snapshot_hz,
             interest_radius: config.interest_radius,
             traffic,
             traffic_vehicles: config.traffic_vehicles,
+            mission_sink,
             walk,
             npcs: config.npcs,
             clock: game_protocol::GameClock {

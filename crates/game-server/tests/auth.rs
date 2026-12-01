@@ -247,3 +247,56 @@ async fn snapshots_only_carry_nearby_entities() {
     near.stop().await;
     far.stop().await;
 }
+
+async fn missions_message(ws: &mut Ws) -> MissionState {
+    for _ in 0..100 {
+        match recv(ws).await {
+            Some(ServerMessage::Missions(m)) => return m,
+            Some(_) => continue,
+            None => break,
+        }
+    }
+    panic!("no missions message");
+}
+
+#[tokio::test]
+async fn guests_get_mission_state_on_join() {
+    let srv = TestServer::start_config(ServerConfig {
+        world: WorldChoice::Map("mirpur10".into()),
+        traffic_vehicles: 0,
+        npcs: 0,
+        ..test_config()
+    })
+    .await;
+    let (mut ws, _) = handshake(&srv.ws_url()).await;
+    let m = missions_message(&mut ws).await;
+    assert_eq!((m.active, m.completed, m.earned), (None, 0, 0));
+    srv.stop().await;
+}
+
+#[tokio::test]
+async fn account_mission_totals_load_at_sign_in() {
+    let Some(db) = database() else { return };
+    let url = db.0.clone();
+    let srv = TestServer::start_config(ServerConfig {
+        database_url: Some(db),
+        world: WorldChoice::Map("mirpur10".into()),
+        traffic_vehicles: 0,
+        npcs: 0,
+        ..test_config()
+    })
+    .await;
+    let name = unique("Jamal");
+    let (status, session) =
+        post_json(&srv.http("/api/v1/auth/register"), Some(json!({ "username": name, "password": "correct horse" })))
+            .await;
+    assert_eq!(status, 201);
+    let user: uuid::Uuid = session["user"]["id"].as_str().unwrap().parse().unwrap();
+    let store = game_storage::Store::connect(&url, 2).await.unwrap();
+    store.record_mission(&unique("m"), user, "delivery", "completed", 90, 40_000).await.unwrap();
+    store.record_mission(&unique("m"), user, "passenger", "failed", 0, 10_000).await.unwrap();
+    let (mut ws, _) = handshake_with(&srv.ws_url(), session["ticket"].as_str()).await;
+    let m = missions_message(&mut ws).await;
+    assert_eq!((m.completed, m.earned), (1, 90));
+    srv.stop().await;
+}

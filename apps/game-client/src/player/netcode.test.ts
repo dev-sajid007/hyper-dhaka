@@ -106,7 +106,7 @@ class Link<T> {
 class FakeServer {
   state: KinState = rest(4, 12);
   pending: Input[] = [];
-  last: Input = { seq: 0, moveX: 0, moveZ: 0, yaw: 0, jump: false, sprint: false, interact: false };
+  last: Input = { seq: 0, moveX: 0, moveZ: 0, yaw: 0, jump: false, sprint: false, interact: false, talk: false };
   ack = 0;
   tick = 0;
   push(i: Input) {
@@ -142,7 +142,7 @@ class FakeServer {
 
 function scriptedInput(seq: number): Omit<Input, "seq"> {
   const t = seq * DT;
-  const base = { interact: false };
+  const base = { interact: false, talk: false };
   if (t < 1.5) return { ...base, moveX: 0, moveZ: 1, yaw: 0, jump: false, sprint: false };
   if (t < 3) return { ...base, moveX: 1, moveZ: 1, yaw: 0.8, jump: seq % 20 === 0, sprint: true };
   if (t < 5) return { ...base, moveX: 0, moveZ: 1, yaw: Math.PI, jump: false, sprint: false };

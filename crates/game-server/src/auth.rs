@@ -100,15 +100,32 @@ impl AuthService {
     }
 
     /// The WebSocket `hello` check: a valid, unexpired ticket is required.
+    /// Accounts get their stored mission totals.
     pub fn authenticator(self: &Arc<Self>) -> Authenticator {
         let this = self.clone();
-        Arc::new(move |ticket: Option<&str>| {
-            let ticket = ticket.ok_or("a session ticket is required")?;
-            let claims = this.key.verify(ticket, now_ms()).map_err(|e| e.to_string())?;
-            if claims.guest && !this.guests {
-                return Err("guest play is disabled".into());
-            }
-            Ok(Identity { key: claims.sub, name: claims.name, guest: claims.guest })
+        Arc::new(move |ticket: Option<String>| {
+            let this = this.clone();
+            Box::pin(async move {
+                let ticket = ticket.ok_or("a session ticket is required")?;
+                let claims = this.key.verify(&ticket, now_ms()).map_err(|e| e.to_string())?;
+                if claims.guest && !this.guests {
+                    return Err("guest play is disabled".to_string());
+                }
+                let (mut done, mut earned) = (0, 0);
+                if let (false, Some(store), Ok(id)) = (claims.guest, this.store(), claims.sub.parse::<uuid::Uuid>()) {
+                    match store.mission_totals(id).await {
+                        Ok(t) => (done, earned) = t,
+                        Err(e) => tracing::warn!("mission totals unavailable: {e}"),
+                    }
+                }
+                Ok(Identity {
+                    key: claims.sub,
+                    name: claims.name,
+                    guest: claims.guest,
+                    missions_completed: done,
+                    missions_earned: earned,
+                })
+            })
         })
     }
 
