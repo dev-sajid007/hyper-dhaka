@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use game_protocol::{Prism, Vec3};
 use game_world::geometry::{
-    centroid, closest_on_segment, cross, dist, distance_to_boundary, ensure_ccw, point_in_polygon, signed_area,
-    simplify, P2,
+    centroid, closest_on_segment, convex_hull, cross, dist, distance_to_boundary, ensure_ccw, is_simple,
+    point_in_polygon, signed_area, simplify, P2,
 };
 use game_world::surfaces::{self, FLOOR_HEIGHT};
 
@@ -71,6 +71,8 @@ pub struct Stats {
     pub trees: usize,
     pub crossings: usize,
     pub skipped_ways: usize,
+    /// Self-intersecting footprints replaced by their convex hull.
+    pub repaired: usize,
 }
 
 pub struct District {
@@ -272,13 +274,25 @@ impl<'a> Generator<'a> {
         w.nodes.iter().filter_map(|id| self.osm.nodes.get(id)).map(|n| self.frame.project(n.lat, n.lon)).collect()
     }
 
-    fn polygon(&self, w: &Way) -> Option<Vec<P2>> {
+    /// Closed way → simple CCW polygon. Self-intersecting footprints (mapping
+    /// errors) are repaired with their convex hull so render and collision
+    /// shapes stay identical and valid.
+    fn polygon(&mut self, w: &Way) -> Option<Vec<P2>> {
         if !w.is_closed() {
             return None;
         }
         let mut pts = self.project_way(w);
         pts.pop();
-        let pts = simplify(&pts, 0.05);
+        let mut pts = simplify(&pts, 0.05);
+        if pts.len() < 3 {
+            return None;
+        }
+        // Repair before measuring: a self-intersecting ring's signed area is
+        // meaningless (a symmetric bowtie sums to zero).
+        if !is_simple(&pts) {
+            pts = convex_hull(&pts);
+            self.stats.repaired += 1;
+        }
         (pts.len() >= 3 && signed_area(&pts).abs() > 1.0).then(|| ensure_ccw(pts))
     }
 }
@@ -1081,6 +1095,39 @@ mod tests {
                 assert!(!point_in_polygon([p[0] + 1e-3 * (p[0] - 2.0), p[1] + 1e-3 * (p[1] - 2.0)], &sq) || on_wall);
             }
         }
+    }
+
+    #[test]
+    fn self_intersecting_footprint_is_repaired_into_a_valid_collider() {
+        use crate::osm::{Node, OsmData};
+        let mut nodes = std::collections::HashMap::new();
+        let node = |lat: f64, lon: f64| Node { lat, lon, tags: Default::default() };
+        // A primary road running north–south through the origin, a node every ~11 m.
+        let road: Vec<i64> = (0..21).map(|i| 100 + i).collect();
+        for (k, id) in road.iter().enumerate() {
+            nodes.insert(*id, node(23.8 + (k as f64 - 10.0) * 1e-4, 90.37));
+        }
+        // A bowtie "building" ~30 m east of the road.
+        let (la, lo) = (23.8, 90.3703);
+        for (id, (dlat, dlon)) in [(1, (0.0, 0.0)), (2, (1e-4, 1e-4)), (3, (0.0, 1e-4)), (4, (1e-4, 0.0))] {
+            nodes.insert(id, node(la + dlat, lo + dlon));
+        }
+        let tags = |kv: &[(&str, &str)]| kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let osm = OsmData {
+            nodes,
+            ways: vec![
+                Way { id: 10, nodes: vec![1, 2, 3, 4, 1], tags: tags(&[("building", "yes")]) },
+                Way { id: 20, nodes: road, tags: tags(&[("highway", "primary")]) },
+            ],
+            timestamp: String::new(),
+            relations_skipped: 0,
+        };
+        let spec = Spec { name: "t".into(), origin_way: 20, half_extent: 200.0, chunk_size: 128.0 };
+        let d = generate(&osm, &spec).expect("generates");
+        assert_eq!(d.stats.repaired, 1);
+        let building = d.prisms.iter().find(|p| p.top > 3.0).expect("building collider");
+        assert_eq!(game_world::validate_prism(building), Ok(()));
+        assert!(d.prisms.iter().all(|p| game_world::validate_prism(p).is_ok()));
     }
 
     #[test]

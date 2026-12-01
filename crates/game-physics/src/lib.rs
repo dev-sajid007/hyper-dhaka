@@ -1,8 +1,11 @@
-//! Rapier integration. The map uses static colliders for the map and a kinematic
-//! character controller for players; dynamic bodies arrive with vehicles.
+//! Rapier integration. Static colliders for the map, one kinematic cylinder
+//! per player (so players collide with each other), and a character
+//! controller for movement. Dynamic bodies arrive with vehicles.
+
+use std::collections::HashMap;
 
 use game_protocol::{MovementConfig, Prism, Vec3, WorldConfig};
-use game_world::geometry::{ensure_ccw, triangulate, P2};
+use game_world::geometry::{ensure_ccw, point_in_polygon, triangulate, P2};
 use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
 use rapier3d::prelude::*;
 
@@ -12,6 +15,20 @@ pub struct CharacterMove {
     /// New feet position.
     pub position: Vec3,
     pub grounded: bool,
+}
+
+/// Collision groups: map geometry and players.
+const GROUP_STATIC: Group = Group::GROUP_1;
+const GROUP_PLAYER: Group = Group::GROUP_2;
+
+/// A static solid used for containment checks (the trimesh colliders are
+/// hollow, so "inside a building" is answered from the footprints).
+struct Solid {
+    poly: Vec<P2>,
+    lo: P2,
+    hi: P2,
+    base: f32,
+    top: f32,
 }
 
 pub struct PhysicsWorld {
@@ -29,6 +46,17 @@ pub struct PhysicsWorld {
     bound: f32,
     step_height: f32,
     offset: f32,
+    players: HashMap<u32, ColliderHandle>,
+    solids: Vec<Solid>,
+}
+
+fn solid(poly: Vec<P2>, base: f32, top: f32) -> Solid {
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for q in &poly {
+        lo = [lo[0].min(q[0]), lo[1].min(q[1])];
+        hi = [hi[0].max(q[0]), hi[1].max(q[1])];
+    }
+    Solid { poly, lo, hi, base, top }
 }
 
 /// Closed triangle mesh for an extruded footprint (walls plus both caps).
@@ -63,15 +91,30 @@ impl PhysicsWorld {
     pub fn new(world: &WorldConfig, movement: &MovementConfig) -> Self {
         let bodies = RigidBodySet::new();
         let mut colliders = ColliderSet::new();
+        let statics = InteractionGroups::new(GROUP_STATIC, Group::ALL);
         let g = world.ground_half_extent;
-        colliders.insert(ColliderBuilder::cuboid(g, 0.5, g).translation(vector![0.0, -0.5, 0.0]).build());
+        colliders.insert(
+            ColliderBuilder::cuboid(g, 0.5, g).translation(vector![0.0, -0.5, 0.0]).collision_groups(statics).build(),
+        );
+        let mut solids = Vec::new();
         for o in &world.obstacles {
             let (c, h) = (o.center, o.half_extents);
-            colliders.insert(ColliderBuilder::cuboid(h.x, h.y, h.z).translation(vector![c.x, c.y, c.z]).build());
+            colliders.insert(
+                ColliderBuilder::cuboid(h.x, h.y, h.z)
+                    .translation(vector![c.x, c.y, c.z])
+                    .collision_groups(statics)
+                    .build(),
+            );
+            let (x0, x1, z0, z1) = (c.x - h.x, c.x + h.x, c.z - h.z, c.z + h.z);
+            let rect = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(|q| [f64::from(q[0]), f64::from(q[1])]).to_vec();
+            solids.push(solid(rect, c.y - h.y, c.y + h.y));
         }
         for p in &world.prisms {
-            if let Some(c) = prism_collider(p) {
+            if let Some(mut c) = prism_collider(p) {
+                c.set_collision_groups(statics);
                 colliders.insert(c);
+                let poly = p.footprint.iter().map(|q| [f64::from(q[0]), f64::from(q[1])]).collect();
+                solids.push(solid(poly, p.base, p.top));
             }
         }
         let mut query = QueryPipeline::new();
@@ -103,6 +146,78 @@ impl PhysicsWorld {
             bound: g,
             step_height: movement.step_height,
             offset,
+            players: HashMap::new(),
+            solids,
+        }
+    }
+
+    // ---- players -------------------------------------------------------
+
+    /// Add a solid body for player entity `id` at `feet`.
+    pub fn add_player(&mut self, id: u32, feet: Vec3) {
+        self.remove_player(id);
+        let c = ColliderBuilder::new(SharedShape::new(self.body))
+            .position(self.center(feet))
+            .collision_groups(InteractionGroups::new(GROUP_PLAYER, Group::ALL))
+            .build();
+        let h = self.colliders.insert(c);
+        self.players.insert(id, h);
+        self.query.update_incremental(&self.colliders, &[h], &[], true);
+    }
+
+    pub fn set_player_position(&mut self, id: u32, feet: Vec3) {
+        let Some(&h) = self.players.get(&id) else { return };
+        let pos = self.center(feet);
+        if let Some(c) = self.colliders.get_mut(h) {
+            c.set_position(pos);
+        }
+        self.query.update_incremental(&self.colliders, &[h], &[], true);
+    }
+
+    pub fn remove_player(&mut self, id: u32) {
+        if let Some(h) = self.players.remove(&id) {
+            self.colliders.remove(h, &mut IslandManager::new(), &mut self.bodies, false);
+            self.query.update_incremental(&self.colliders, &[], &[h], true);
+        }
+    }
+
+    pub fn player_count(&self) -> usize {
+        self.players.len()
+    }
+
+    /// True if a body at `feet` would intersect any collider (map or other
+    /// players), ignoring player `except`.
+    pub fn blocked(&self, feet: Vec3, except: Option<u32>) -> bool {
+        let shape = Cylinder::new(self.body.half_height - 0.01, self.radius);
+        let pos = Isometry::translation(feet.x, feet.y + self.center_height + 0.01, feet.z);
+        let mut filter = QueryFilter::default();
+        if let Some(h) = except.and_then(|id| self.players.get(&id)) {
+            filter = filter.exclude_collider(*h);
+        }
+        self.query.intersection_with_shape(&self.bodies, &self.colliders, &pos, &shape, filter).is_some()
+            || self.inside_solid(feet)
+    }
+
+    /// True when `feet` lies inside a static solid's footprint at a height
+    /// where the body would overlap it (standing on top is fine).
+    pub fn inside_solid(&self, feet: Vec3) -> bool {
+        let p = [f64::from(feet.x), f64::from(feet.z)];
+        let height = 2.0 * self.body.half_height;
+        self.solids.iter().any(|s| {
+            p[0] > s.lo[0]
+                && p[0] < s.hi[0]
+                && p[1] > s.lo[1]
+                && p[1] < s.hi[1]
+                && feet.y < s.top - 0.05
+                && feet.y + height > s.base + 0.05
+                && point_in_polygon(p, &s.poly)
+        })
+    }
+
+    fn filter_for(&self, body: Option<u32>) -> QueryFilter<'static> {
+        match body.and_then(|id| self.players.get(&id)) {
+            Some(h) => QueryFilter::default().exclude_collider(*h),
+            None => QueryFilter::default(),
         }
     }
 
@@ -110,7 +225,7 @@ impl PhysicsWorld {
         Isometry::translation(feet.x, feet.y + self.center_height, feet.z)
     }
 
-    fn sweep(&self, from: &Isometry<Real>, by: Vector<Real>, dt: f32) -> (Isometry<Real>, bool) {
+    fn sweep(&self, from: &Isometry<Real>, by: Vector<Real>, dt: f32, filter: QueryFilter) -> (Isometry<Real>, bool) {
         let mv = self.controller.move_shape(
             dt,
             &self.bodies,
@@ -119,7 +234,7 @@ impl PhysicsWorld {
             &self.body,
             from,
             by,
-            QueryFilter::default(),
+            filter,
             |_| {},
         );
         (
@@ -131,11 +246,11 @@ impl PhysicsWorld {
 
     /// Distance the body at `from` can move straight down before it is
     /// `offset` away from a collider, up to `max`.
-    fn cast_down(&self, from: &Isometry<Real>, max: f32) -> Option<f32> {
-        self.cast_vertical(from, -1.0, max)
+    fn cast_down(&self, from: &Isometry<Real>, max: f32, filter: QueryFilter) -> Option<f32> {
+        self.cast_vertical(from, -1.0, max, filter)
     }
 
-    fn cast_vertical(&self, from: &Isometry<Real>, dir: f32, max: f32) -> Option<f32> {
+    fn cast_vertical(&self, from: &Isometry<Real>, dir: f32, max: f32, filter: QueryFilter) -> Option<f32> {
         let options = rapier3d::parry::query::ShapeCastOptions {
             max_time_of_impact: max,
             target_distance: self.offset,
@@ -143,15 +258,7 @@ impl PhysicsWorld {
             compute_impact_geometry_on_penetration: false,
         };
         self.query
-            .cast_shape(
-                &self.bodies,
-                &self.colliders,
-                from,
-                &vector![0.0, dir, 0.0],
-                &self.body,
-                options,
-                QueryFilter::default(),
-            )
+            .cast_shape(&self.bodies, &self.colliders, from, &vector![0.0, dir, 0.0], &self.body, options, filter)
             .map(|(_, hit)| hit.time_of_impact)
     }
 
@@ -176,6 +283,13 @@ impl PhysicsWorld {
     /// The same order is mirrored by the client's prediction model. The result
     /// is clamped to the playable area as a last resort.
     pub fn move_character(&self, feet: Vec3, desired: Vec3, dt: f32, on_ground: bool) -> CharacterMove {
+        self.move_body(None, feet, desired, dt, on_ground)
+    }
+
+    /// [`move_character`](Self::move_character) for player `body`: collides
+    /// with the map and with every other player, never with itself.
+    pub fn move_body(&self, body: Option<u32>, feet: Vec3, desired: Vec3, dt: f32, on_ground: bool) -> CharacterMove {
+        let filter = self.filter_for(body);
         let start = self.center(feet);
         let want = desired.x.hypot(desired.z);
         let progress = |c: &Isometry<Real>| {
@@ -191,15 +305,15 @@ impl PhysicsWorld {
         let lifted = Isometry::translation(start.translation.x, start.translation.y + skin, start.translation.z);
         let mut at = lifted;
         if want > 1e-6 {
-            let (plain, _) = self.sweep(&lifted, vector![desired.x, 0.0, desired.z], dt);
+            let (plain, _) = self.sweep(&lifted, vector![desired.x, 0.0, desired.z], dt, filter);
             at = plain;
             let got = progress(&plain);
             if on_ground && self.step_height > 0.0 && got < want * 0.9 {
-                let (raised, _) = self.sweep(&start, vector![0.0, self.step_height, 0.0], dt);
+                let (raised, _) = self.sweep(&start, vector![0.0, self.step_height, 0.0], dt, filter);
                 let lift = raised.translation.y - start.translation.y;
-                let (across, _) = self.sweep(&raised, vector![desired.x, 0.0, desired.z], dt);
+                let (across, _) = self.sweep(&raised, vector![desired.x, 0.0, desired.z], dt, filter);
                 // Settle straight down without sliding, so the body can rest on the step edge.
-                if let Some(toi) = self.cast_down(&across, lift + 0.05) {
+                if let Some(toi) = self.cast_down(&across, lift + 0.05, filter) {
                     let settled =
                         Isometry::translation(across.translation.x, across.translation.y - toi, across.translation.z);
                     let rise = settled.translation.y - start.translation.y;
@@ -213,13 +327,13 @@ impl PhysicsWorld {
         if desired.y > 0.0 {
             // Straight up, stopping short of ceilings.
             let up_by = (desired.y - skin).max(0.0);
-            let rise = self.cast_vertical(&at, 1.0, up_by).unwrap_or(up_by);
+            let rise = self.cast_vertical(&at, 1.0, up_by, filter).unwrap_or(up_by);
             let up = Isometry::translation(at.translation.x, at.translation.y + rise, at.translation.z);
             return self.finish(&up, false);
         }
         let fall = -desired.y + skin;
         let reach = if on_ground { fall + self.step_height + 0.05 } else { fall };
-        match self.cast_down(&at, reach) {
+        match self.cast_down(&at, reach, filter) {
             Some(toi) => {
                 let landed = Isometry::translation(at.translation.x, at.translation.y - toi, at.translation.z);
                 self.finish(&landed, true)
@@ -238,7 +352,13 @@ impl PhysicsWorld {
         let shape = Cylinder::new(self.body.half_height - 0.01, self.radius - 0.01);
         let pos = Isometry::translation(feet.x, feet.y + self.center_height + 0.01, feet.z);
         self.query
-            .intersection_with_shape(&self.bodies, &self.colliders, &pos, &shape, QueryFilter::default())
+            .intersection_with_shape(
+                &self.bodies,
+                &self.colliders,
+                &pos,
+                &shape,
+                QueryFilter::default().groups(InteractionGroups::new(Group::ALL, GROUP_STATIC)),
+            )
             .is_some()
     }
 }
@@ -298,6 +418,38 @@ mod tests {
         // sweeps keep players out, so the hollow interior is never reached).
         assert!(p.overlaps_static(Vec3::new(0.1, 0.0, 23.0)));
         assert!(!p.overlaps_static(Vec3::new(4.0, 0.0, 24.5)), "concave notch is open space");
+    }
+
+    #[test]
+    fn players_block_each_other_but_not_themselves() {
+        let mut p = PhysicsWorld::new(&game_world::test_map(), &movement());
+        p.add_player(1, Vec3::new(0.0, 0.0, 30.0));
+        p.add_player(2, Vec3::new(0.0, 0.0, 27.0));
+        // Player 1 walks −Z into player 2 (3 m away): stops ~2 radii short.
+        let mut feet = Vec3::new(0.0, 0.0, 30.0);
+        for _ in 0..30 {
+            feet = p.move_body(Some(1), feet, Vec3::new(0.0, -0.15, -0.2), 1.0 / 30.0, true).position;
+            p.set_player_position(1, feet);
+        }
+        assert!(feet.z > 27.0 + 0.69 && feet.z < 27.0 + 0.8, "stopped at {feet:?}");
+        // Its own collider never blocks it: a lone player moves freely.
+        p.remove_player(2);
+        let m = p.move_body(Some(1), feet, Vec3::new(0.0, -0.15, -0.3), 1.0 / 30.0, true);
+        assert!((feet.z - m.position.z - 0.3).abs() < 1e-3, "{m:?}");
+        // Static-only queries ignore players.
+        p.add_player(3, Vec3::new(5.0, 0.0, 30.0));
+        assert!(!p.overlaps_static(Vec3::new(5.0, 0.0, 30.0)));
+        assert!(p.blocked(Vec3::new(5.0, 0.0, 30.2), None));
+        assert!(!p.blocked(Vec3::new(5.0, 0.0, 30.2), Some(3)));
+    }
+
+    #[test]
+    fn inside_solid_uses_footprints() {
+        let p = PhysicsWorld::new(&game_world::test_map(), &movement());
+        // The long wall at z = -10 (3 m tall).
+        assert!(p.inside_solid(Vec3::new(0.0, 0.0, -10.0)));
+        assert!(!p.inside_solid(Vec3::new(0.0, 0.0, -12.0)));
+        assert!(!p.inside_solid(Vec3::new(0.0, 3.0, -10.0)), "standing on top is fine");
     }
 
     #[test]

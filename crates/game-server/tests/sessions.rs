@@ -367,3 +367,31 @@ async fn serves_generated_map_and_collides_with_it() {
         .any(|p| (p.x - me.position.x).abs() < 0.5 && (p.z - me.position.z).abs() < 0.5));
     srv.stop().await;
 }
+
+#[tokio::test]
+async fn players_cannot_walk_through_each_other() {
+    let srv = TestServer::start().await;
+    let (mut a, wa) = handshake(&srv.ws_url()).await;
+    let (b, wb) = handshake(&srv.ws_url()).await;
+    let both = |s: &Snapshot| s.entities.len() == 2;
+    let s = snapshot_until(&mut a, both).await;
+    let pa = s.entities.iter().find(|e| e.id == wa.entity_id).unwrap().position;
+    let pb = s.entities.iter().find(|e| e.id == wb.entity_id).unwrap().position;
+    // Camera yaw so that "forward" points from A to B.
+    let yaw = (-(pb.x - pa.x)).atan2(-(pb.z - pa.z));
+    for seq in 1..=60 {
+        send(&mut a, &ClientMessage::Input(Input { seq, move_x: 0.0, move_z: 1.0, yaw, jump: false, sprint: true }))
+            .await;
+        tokio::time::sleep(Duration::from_millis(33)).await;
+    }
+    // Wait until the server has applied every input (older snapshots are still queued).
+    let s = snapshot_until(&mut a, |s| s.ack_seq == 60).await;
+    let pa = s.entities.iter().find(|e| e.id == wa.entity_id).unwrap().position;
+    let pb2 = s.entities.iter().find(|e| e.id == wb.entity_id).unwrap().position;
+    drop(b);
+    let d = (pa.x - pb2.x).hypot(pa.z - pb2.z);
+    assert!(d >= 0.69, "players overlap: {d}");
+    // A really did walk up to B (it was ~8 m away).
+    assert!(d < 1.5, "A never reached B: {d}");
+    srv.stop().await;
+}

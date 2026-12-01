@@ -54,6 +54,8 @@ pub struct Metrics {
     pub inputs_dropped_queue_full: AtomicU64,
     pub slow_consumer_kicks: AtomicU64,
     pub ticks_dropped: AtomicU64,
+    /// Player steps rejected by the collision invariants and rolled back.
+    pub collision_recoveries: AtomicU64,
 }
 
 pub struct JoinRequest {
@@ -200,6 +202,7 @@ impl Loop {
         let mut window_max = Duration::ZERO;
         let mut window_sum = Duration::ZERO;
         let mut window_ticks = 0u32;
+        let mut last_recovery_log: Option<Instant> = None;
         self.ready.store(true, Ordering::Release);
         tracing::info!(tick_hz = self.config.tick_hz, snapshot_hz = self.config.snapshot_hz, "simulation started");
 
@@ -219,6 +222,23 @@ impl Loop {
                 let t0 = Instant::now();
                 self.sim.step();
                 let d = t0.elapsed();
+                let recoveries = self.sim.take_recoveries();
+                if !recoveries.is_empty() {
+                    self.metrics.collision_recoveries.fetch_add(recoveries.len() as u64, Ordering::Relaxed);
+                    if last_recovery_log.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+                        last_recovery_log = Some(Instant::now());
+                        let r = recoveries[0];
+                        tracing::warn!(
+                            entity = r.entity,
+                            violation = r.violation.as_str(),
+                            x = r.at.x,
+                            y = r.at.y,
+                            z = r.at.z,
+                            count = recoveries.len(),
+                            "collision invariant violated; restored last safe position"
+                        );
+                    }
+                }
                 window_max = window_max.max(d);
                 window_sum += d;
                 window_ticks += 1;
@@ -240,6 +260,7 @@ impl Loop {
                     inputs_accepted = m.inputs_accepted.load(Ordering::Relaxed),
                     inputs_rejected = m.inputs_rejected.load(Ordering::Relaxed),
                     slow_consumer_kicks = m.slow_consumer_kicks.load(Ordering::Relaxed),
+                    collision_recoveries = m.collision_recoveries.load(Ordering::Relaxed),
                     "simulation metrics"
                 );
                 report_at = now + self.config.metrics_interval;

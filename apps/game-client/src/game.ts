@@ -76,10 +76,17 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
   const controls = new Controls(canvas);
   // Static geometry for prediction and camera collision; map prisms are
   // swapped in as chunks stream.
-  const collision: { groundHalfExtent: number; obstacles: typeof config.world.obstacles; prisms: CollisionPrism[] } = {
+  const collision: {
+    groundHalfExtent: number;
+    obstacles: typeof config.world.obstacles;
+    prisms: CollisionPrism[];
+    players: { x: number; y: number; z: number }[];
+  } = {
     groundHalfExtent: config.world.groundHalfExtent,
     obstacles: config.world.obstacles,
     prisms: [],
+    // Remote players at their latest authoritative positions.
+    players: [],
   };
   const orbit = new OrbitCamera(camera, new CollisionBlocker(() => collision));
   const footRadius = config.movement.capsuleRadius + config.movement.controllerOffset;
@@ -201,6 +208,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     clock.observe(serverMs, at);
 
     const present = new Set<number>();
+    collision.players = snap.entities.filter((e) => e.id !== welcome?.entityId).map((e) => e.position);
     for (const e of snap.entities) {
       present.add(e.id);
       if (e.id === welcome.entityId) applyLocal(e, snap.ackSeq);

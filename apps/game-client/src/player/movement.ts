@@ -23,6 +23,8 @@ export interface CollisionWorld {
   readonly obstacles: readonly Obstacle[];
   /** Map prisms from loaded chunks. */
   readonly prisms?: readonly CollisionPrism[];
+  /** Other players' feet positions (solid cylinders of the same size). */
+  readonly players?: readonly { x: number; y: number; z: number }[];
 }
 
 export function toCollisionPrism(p: Prism): CollisionPrism {
@@ -249,6 +251,26 @@ export function stepMovement(
     if (prism.top <= walkableTop) continue;
     if (Math.min(y, state.y) >= prism.top || Math.max(y, state.y) + height <= prism.base) continue;
     pushOutPrism(p, prism, radius);
+  }
+  // Other players: same-size cylinders; the server keeps them 2r + skin apart.
+  const apart = 2 * cfg.capsuleRadius + cfg.controllerOffset;
+  for (const o of world.players ?? []) {
+    if (Math.abs(o.y - y) >= height) continue;
+    const dx = p.x - o.x;
+    const dz = p.z - o.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= apart) continue;
+    if (d < 1e-6) {
+      // Exactly coincident: push back along the direction we came from.
+      const bx = state.x - o.x;
+      const bz = state.z - o.z;
+      const bl = Math.hypot(bx, bz) || 1;
+      p.x = o.x + (bx / bl) * apart;
+      p.z = o.z + (bz / bl) * apart;
+    } else {
+      p.x = o.x + (dx / d) * apart;
+      p.z = o.z + (dz / d) * apart;
+    }
   }
   const limit = world.groundHalfExtent - cfg.capsuleRadius;
   p.x = Math.min(Math.max(p.x, -limit), limit);

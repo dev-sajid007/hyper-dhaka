@@ -9,4 +9,4 @@ pub use runner::{
     spawn_simulation, Frame, JoinRequest, Metrics, SimClient, SimCommand, SimConfig, SimThread, SimUnavailable,
 };
 pub use scheduler::{Advance, TickScheduler};
-pub use sim::{Simulation, Spawned, MAX_PENDING_INPUTS};
+pub use sim::{Recovery, Simulation, Spawned, MAX_PENDING_INPUTS};

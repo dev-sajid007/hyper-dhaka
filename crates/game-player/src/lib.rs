@@ -50,6 +50,50 @@ impl PlayerKinematics {
     }
 }
 
+/// Why a step was rejected by [`check_step`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Violation {
+    NonFinite,
+    InsideSolid,
+    TooFast,
+}
+
+impl Violation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Violation::NonFinite => "non-finite state",
+            Violation::InsideSolid => "inside static geometry",
+            Violation::TooFast => "displacement exceeds movement rules",
+        }
+    }
+}
+
+/// Runtime collision invariants for one fixed step from `before` to `after`.
+pub fn check_step(
+    physics: &PhysicsWorld,
+    cfg: &MovementConfig,
+    before: &PlayerKinematics,
+    after: &PlayerKinematics,
+    dt: f32,
+) -> Result<(), Violation> {
+    let p = after.position;
+    let v = after.velocity;
+    if !(p.is_finite() && v.is_finite() && after.facing.is_finite()) {
+        return Err(Violation::NonFinite);
+    }
+    if physics.inside_solid(p) {
+        return Err(Violation::InsideSolid);
+    }
+    let horizontal = (p.x - before.position.x).hypot(p.z - before.position.z);
+    let vertical = (p.y - before.position.y).abs();
+    let max_h = cfg.sprint_speed.max(cfg.walk_speed) * dt * 1.25 + 0.05;
+    let max_v = cfg.jump_speed.max(cfg.max_fall_speed) * dt + cfg.step_height + 0.05;
+    if horizontal > max_h || vertical > max_v {
+        return Err(Violation::TooFast);
+    }
+    Ok(())
+}
+
 /// Wrap an angle to (-π, π].
 pub fn wrap_angle(a: f32) -> f32 {
     use std::f32::consts::{PI, TAU};
@@ -106,6 +150,19 @@ fn approach(vx: f32, vz: f32, tx: f32, tz: f32, max_delta: f32) -> (f32, f32) {
 
 /// Advance one player by one fixed step. `input` must already be validated.
 pub fn step_player(physics: &PhysicsWorld, cfg: &MovementConfig, state: &mut PlayerKinematics, input: &Input, dt: f32) {
+    step_player_body(physics, None, cfg, state, input, dt);
+}
+
+/// [`step_player`] for the player whose physics body is `body`, so it
+/// collides with other players but not with itself.
+pub fn step_player_body(
+    physics: &PhysicsWorld,
+    body: Option<u32>,
+    cfg: &MovementConfig,
+    state: &mut PlayerKinematics,
+    input: &Input,
+    dt: f32,
+) {
     let (tx, tz) = horizontal_velocity(cfg, input);
     let has_input = input.move_x.hypot(input.move_z) > INPUT_DEADZONE;
     let accel = match (state.grounded, has_input) {
@@ -122,7 +179,7 @@ pub fn step_player(physics: &PhysicsWorld, cfg: &MovementConfig, state: &mut Pla
     vy = (vy - cfg.gravity * dt).max(-cfg.max_fall_speed);
 
     let desired = Vec3::new(vx * dt, vy * dt, vz * dt);
-    let result = physics.move_character(state.position, desired, dt, state.grounded && vy <= 0.0);
+    let result = physics.move_body(body, state.position, desired, dt, state.grounded && vy <= 0.0);
 
     let rising = vy > 0.0 && !result.grounded;
     state.grounded = result.grounded && !rising;
@@ -413,6 +470,22 @@ mod tests {
         }
         assert!(s.position.y.abs() < 0.05, "did not reach street level: {:?}", s.position);
         assert!(airborne_ticks <= 2, "lost ground contact for {airborne_ticks} ticks");
+    }
+
+    #[test]
+    fn step_invariants() {
+        let (p, cfg) = setup();
+        let ok = PlayerKinematics::spawn_at(Vec3::new(0.0, 0.0, 30.0));
+        let mut next = ok;
+        step_player(&p, &cfg, &mut next, &Input { sprint: true, ..forward(1) }, DT);
+        assert_eq!(check_step(&p, &cfg, &ok, &next, DT), Ok(()));
+        let teleport = PlayerKinematics { position: Vec3::new(0.0, 0.0, 20.0), ..next };
+        assert_eq!(check_step(&p, &cfg, &ok, &teleport, DT), Err(Violation::TooFast));
+        let wall = PlayerKinematics { position: Vec3::new(0.0, 0.0, -10.0), ..ok };
+        let near_wall = PlayerKinematics { position: Vec3::new(0.0, 0.0, -10.1), ..ok };
+        assert_eq!(check_step(&p, &cfg, &near_wall, &wall, DT), Err(Violation::InsideSolid));
+        let nan = PlayerKinematics { velocity: Vec3::new(f32::NAN, 0.0, 0.0), ..ok };
+        assert_eq!(check_step(&p, &cfg, &ok, &nan, DT), Err(Violation::NonFinite));
     }
 
     #[test]

@@ -2,7 +2,9 @@
 
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
-**Current milestone: M04.** The game runs in a 512 × 512 m Mirpur-10 district generated from OpenStreetMap data and streamed to the client in 128 m chunks.
+**Current milestone: M05.** Players now collide with each other. Map colliders are validated and repaired, and the server checks collision invariants every tick, with recovery and metrics. Fuzz and parity tests run on the real map.
+
+**M04:** the game runs in a 512 × 512 m Mirpur-10 district generated from OpenStreetMap data and streamed to the client in 128 m chunks.
 
 - **Rendering:** procedurally generated PBR textures, HDR sky lighting, cascaded shadows, baked contact shadows and distant LODs.
 - **Graphics presets:** Low, Medium, High and Ultra, with dynamic resolution.
@@ -20,7 +22,7 @@ Map data © OpenStreetMap contributors, ODbL: see [assets/maps/mirpur10/LICENSE.
 - a procedurally animated humanoid
 - an orbit camera with collision and zoom
 
-Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md).
+Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md).
 
 ## Requirements
 

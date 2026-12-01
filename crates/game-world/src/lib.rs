@@ -5,7 +5,7 @@ pub mod geometry;
 pub mod map;
 pub mod surfaces;
 
-pub use map::{load_map, sha256_hex, LoadedMap, MapError};
+pub use map::{load_map, sha256_hex, validate_prism, LoadedMap, MapError};
 
 use game_protocol::{Obstacle, Vec3, WorldConfig};
 

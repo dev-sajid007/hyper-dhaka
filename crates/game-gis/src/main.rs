@@ -66,7 +66,7 @@ fn main() -> ExitCode {
         Ok(m) => {
             let s = &district.stats;
             println!(
-                "{}: {} chunks, {} triangles, {} prisms | roads {} buildings {} (+{} elevated) areas {} pillars {} trees {} crossings {} skipped {} | spawns {:?}",
+                "{}: {} chunks, {} triangles, {} prisms | roads {} buildings {} (+{} elevated) areas {} pillars {} trees {} crossings {} skipped {} repaired {} | spawns {:?}",
                 m.name,
                 m.chunks.len(),
                 m.chunks.iter().map(|c| u64::from(c.triangles)).sum::<u64>(),
@@ -79,6 +79,7 @@ fn main() -> ExitCode {
                 s.trees,
                 s.crossings,
                 s.skipped_ways,
+                s.repaired,
                 m.spawn_points
             );
             println!("wrote {}", out.join("manifest.json").display());

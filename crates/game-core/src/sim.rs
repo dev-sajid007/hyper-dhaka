@@ -2,7 +2,7 @@ use std::collections::{HashMap, VecDeque};
 
 use bevy_ecs::prelude::*;
 use game_physics::PhysicsWorld;
-use game_player::{step_player, PlayerKinematics};
+use game_player::{check_step, step_player_body, PlayerKinematics, Violation};
 use game_protocol::{EntityId, EntityKind, EntityState, Input, MovementConfig, PlayerId, Vec3, WorldConfig};
 
 /// Inputs buffered per player before the oldest are discarded.
@@ -24,6 +24,23 @@ pub struct PlayerTag {
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Kinematics(pub PlayerKinematics);
 
+/// Last state that passed the collision invariants; restored on violation.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct LastSafe(pub PlayerKinematics);
+
+/// A recovered invariant violation, reported to the runner for metrics/logs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Recovery {
+    pub entity: EntityId,
+    pub violation: Violation,
+    pub at: Vec3,
+}
+
+#[derive(Resource, Default)]
+struct Diagnostics {
+    recoveries: Vec<Recovery>,
+}
+
 #[derive(Component, Debug, Default)]
 pub struct InputQueue {
     pending: VecDeque<Input>,
@@ -42,12 +59,18 @@ struct Movement(MovementConfig);
 struct FixedDt(f32);
 
 fn simulate_players(
-    physics: Res<Physics>,
+    mut physics: ResMut<Physics>,
     movement: Res<Movement>,
     dt: Res<FixedDt>,
-    mut players: Query<(&PlayerTag, &mut Kinematics, &mut InputQueue)>,
+    mut diagnostics: ResMut<Diagnostics>,
+    mut players: Query<(Entity, &NetId, &PlayerTag, &mut Kinematics, &mut InputQueue, &mut LastSafe)>,
 ) {
-    for (tag, mut kin, mut queue) in &mut players {
+    // Deterministic order: players move one after another, each seeing the
+    // others' already-updated positions.
+    let mut order: Vec<(EntityId, Entity)> = players.iter().map(|(e, id, ..)| (id.0, e)).collect();
+    order.sort_unstable_by_key(|(id, _)| *id);
+    for (id, e) in order {
+        let Ok((_, _, tag, mut kin, mut queue, mut safe)) = players.get_mut(e) else { continue };
         let steps = if queue.pending.len() > CATCH_UP_BACKLOG { 2 } else { 1 };
         for _ in 0..steps {
             let input = match queue.pending.pop_front() {
@@ -59,11 +82,24 @@ fn simulate_players(
                 // Starved: keep moving as last requested, but never re-jump.
                 None => Input { jump: false, ..queue.last },
             };
-            step_player(&physics.0, &movement.0, &mut kin.0, &input, dt.0);
+            let before = kin.0;
+            step_player_body(&physics.0, Some(id), &movement.0, &mut kin.0, &input, dt.0);
+            match check_step(&physics.0, &movement.0, &before, &kin.0, dt.0) {
+                Ok(()) => {
+                    if kin.0.grounded {
+                        safe.0 = kin.0;
+                    }
+                }
+                Err(violation) => {
+                    diagnostics.recoveries.push(Recovery { entity: id, violation, at: kin.0.position });
+                    kin.0 = PlayerKinematics { velocity: Vec3::ZERO, ..safe.0 };
+                }
+            }
         }
         if kin.0.position.y < KILL_PLANE_Y {
             kin.0 = PlayerKinematics::spawn_at(tag.spawn);
         }
+        physics.0.set_player_position(id, kin.0.position);
     }
 }
 
@@ -92,6 +128,7 @@ impl Simulation {
         world.insert_resource(Physics(PhysicsWorld::new(world_cfg, &movement)));
         world.insert_resource(Movement(movement));
         world.insert_resource(FixedDt(1.0 / tick_hz as f32));
+        world.insert_resource(Diagnostics::default());
         let mut schedule = Schedule::default();
         schedule.add_systems(simulate_players);
         Self {
@@ -114,11 +151,28 @@ impl Simulation {
         self.players.len()
     }
 
-    /// Choose the spawn point farthest from existing players.
+    /// The spawn point farthest from existing players, nudged outwards in
+    /// rings until the body fits without touching anyone or anything.
     fn pick_spawn(&mut self) -> Vec3 {
         let occupied: Vec<Vec3> = self.world.query::<&Kinematics>().iter(&self.world).map(|k| k.0.position).collect();
         let score = |s: &Vec3| occupied.iter().map(|p| (p.x - s.x).hypot(p.z - s.z)).fold(f32::INFINITY, f32::min);
-        self.spawns.iter().copied().max_by(|a, b| score(a).total_cmp(&score(b))).unwrap_or(Vec3::ZERO)
+        let mut spawns = self.spawns.clone();
+        spawns.sort_by(|a, b| score(b).total_cmp(&score(a)));
+        let physics = &self.world.resource::<Physics>().0;
+        for base in &spawns {
+            for ring in 0..8 {
+                let r = ring as f32 * 1.0;
+                let tries = if ring == 0 { 1 } else { 8 };
+                for k in 0..tries {
+                    let a = k as f32 * std::f32::consts::TAU / tries as f32;
+                    let p = Vec3::new(base.x + r * a.cos(), base.y, base.z + r * a.sin());
+                    if !physics.blocked(p, None) {
+                        return p;
+                    }
+                }
+            }
+        }
+        spawns.first().copied().unwrap_or(Vec3::ZERO)
     }
 
     pub fn spawn_player(&mut self) -> Spawned {
@@ -127,15 +181,12 @@ impl Simulation {
         let entity = self.next_entity;
         self.next_player += 1;
         self.next_entity += 1;
+        let start = PlayerKinematics::spawn_at(spawn);
         let e = self
             .world
-            .spawn((
-                NetId(entity),
-                PlayerTag { spawn },
-                Kinematics(PlayerKinematics::spawn_at(spawn)),
-                InputQueue::default(),
-            ))
+            .spawn((NetId(entity), PlayerTag { spawn }, Kinematics(start), InputQueue::default(), LastSafe(start)))
             .id();
+        self.world.resource_mut::<Physics>().0.add_player(entity, spawn);
         self.players.insert(player, e);
         Spawned { player, entity }
     }
@@ -143,8 +194,9 @@ impl Simulation {
     /// Remove a player's entity; returns false if it was already gone.
     pub fn despawn_player(&mut self, player: PlayerId) -> bool {
         let Some(e) = self.players.remove(&player) else { return false };
-        if let Some(net) = self.world.get::<NetId>(e) {
+        if let Some(net) = self.world.get::<NetId>(e).copied() {
             self.removed.push(net.0);
+            self.world.resource_mut::<Physics>().0.remove_player(net.0);
         }
         self.world.despawn(e)
     }
@@ -190,6 +242,16 @@ impl Simulation {
         out
     }
 
+    /// Invariant violations recovered since the last call.
+    pub fn take_recoveries(&mut self) -> Vec<Recovery> {
+        std::mem::take(&mut self.world.resource_mut::<Diagnostics>().recoveries)
+    }
+
+    /// Body count in the physics world (for tests and diagnostics).
+    pub fn physics_players(&self) -> usize {
+        self.world.resource::<Physics>().0.player_count()
+    }
+
     /// Entities removed since the last call.
     pub fn take_removed(&mut self) -> Vec<EntityId> {
         std::mem::take(&mut self.removed)
@@ -222,6 +284,41 @@ mod tests {
         assert_ne!(a.entity, b.entity);
         let (pa, pb) = (s.player_state(a.player).unwrap(), s.player_state(b.player).unwrap());
         assert_ne!(pa.position, pb.position);
+    }
+
+    #[test]
+    fn players_collide_and_never_overlap() {
+        let mut s = sim();
+        let a = s.spawn_player();
+        let b = s.spawn_player();
+        assert_eq!(s.physics_players(), 2);
+        for _ in 0..10 {
+            s.step();
+        }
+        // Walk A straight at B along X.
+        let (pa, pb) = (s.player_state(a.player).unwrap().position, s.player_state(b.player).unwrap().position);
+        let toward = Input { seq: 0, move_x: (pb.x - pa.x).signum(), move_z: 0.0, yaw: 0.0, jump: false, sprint: true };
+        for seq in 1..=90 {
+            s.push_input(a.player, Input { seq, ..toward });
+            s.step();
+            let (pa, pb) = (s.player_state(a.player).unwrap().position, s.player_state(b.player).unwrap().position);
+            assert!((pa.x - pb.x).hypot(pa.z - pb.z) >= 0.69, "overlap at seq {seq}: {pa:?} {pb:?}");
+        }
+        assert!(s.take_recoveries().is_empty());
+        s.despawn_player(b.player);
+        assert_eq!(s.physics_players(), 1);
+    }
+
+    #[test]
+    fn spawns_do_not_overlap_when_crowded() {
+        let mut s = sim();
+        let ids: Vec<_> = (0..6).map(|_| s.spawn_player()).collect();
+        let pos: Vec<Vec3> = ids.iter().map(|i| s.player_state(i.player).unwrap().position).collect();
+        for i in 0..pos.len() {
+            for j in i + 1..pos.len() {
+                assert!((pos[i].x - pos[j].x).hypot(pos[i].z - pos[j].z) >= 0.7, "{i} and {j} overlap");
+            }
+        }
     }
 
     #[test]

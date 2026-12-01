@@ -21,10 +21,63 @@ pub enum MapError {
     Checksum { file: String, expected: String, actual: String },
     #[error("chunk file {file} declares chunk {declared:?}, manifest says {expected:?}")]
     ChunkMismatch { file: String, declared: [i32; 2], expected: [i32; 2] },
-    #[error("invalid prism #{index} in {file}")]
-    InvalidPrism { file: String, index: usize },
+    #[error("invalid prism #{index} in {file}: {reason}")]
+    InvalidPrism { file: String, index: usize, reason: &'static str },
     #[error("manifest has no spawn points or an invalid extent")]
     InvalidLayout,
+}
+
+/// Smallest footprint area accepted for a collider (m²); a 0.2 m tree trunk is 0.16 m².
+pub const MIN_PRISM_AREA: f64 = 0.05;
+/// Largest footprint extent accepted (m).
+pub const MAX_PRISM_EXTENT: f64 = 1000.0;
+
+/// Full collider validation: finite values, positive height, a simple
+/// counter-clockwise footprint with reasonable area and size.
+pub fn validate_prism(p: &Prism) -> Result<(), &'static str> {
+    use crate::geometry::{is_simple, signed_area};
+    if !p.is_valid() {
+        return Err("non-finite values, too few points or non-positive height");
+    }
+    let poly: Vec<[f64; 2]> = p.footprint.iter().map(|q| [f64::from(q[0]), f64::from(q[1])]).collect();
+    if !is_simple(&poly) {
+        return Err("self-intersecting or degenerate footprint");
+    }
+    let area = signed_area(&poly);
+    if area < 0.0 {
+        return Err("footprint is clockwise");
+    }
+    if area < MIN_PRISM_AREA {
+        return Err("footprint area too small");
+    }
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for q in &poly {
+        lo = [lo[0].min(q[0]), lo[1].min(q[1])];
+        hi = [hi[0].max(q[0]), hi[1].max(q[1])];
+    }
+    if hi[0] - lo[0] > MAX_PRISM_EXTENT || hi[1] - lo[1] > MAX_PRISM_EXTENT {
+        return Err("footprint too large");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prism(fp: &[[f32; 2]]) -> Prism {
+        Prism { footprint: fp.to_vec(), base: 0.0, top: 3.0 }
+    }
+
+    #[test]
+    fn prism_validation() {
+        assert_eq!(validate_prism(&prism(&[[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]])), Ok(()));
+        assert!(validate_prism(&prism(&[[0.0, 0.0], [2.0, 2.0], [2.0, 0.0], [0.0, 2.0]])).is_err(), "bowtie");
+        assert!(validate_prism(&prism(&[[0.0, 0.0], [0.0, 2.0], [2.0, 2.0], [2.0, 0.0]])).is_err(), "clockwise");
+        assert!(validate_prism(&prism(&[[0.0, 0.0], [0.1, 0.0], [0.1, 0.1]])).is_err(), "sliver");
+        assert!(validate_prism(&prism(&[[0.0, 0.0], [2000.0, 0.0], [2000.0, 1.0], [0.0, 1.0]])).is_err(), "huge");
+        assert!(validate_prism(&Prism { top: -1.0, ..prism(&[[0.0, 0.0], [2.0, 0.0], [2.0, 2.0]]) }).is_err());
+    }
 }
 
 /// A validated map: its manifest plus every collision prism.
@@ -86,8 +139,8 @@ pub fn load_map(dir: &Path) -> Result<LoadedMap, MapError> {
             });
         }
         for (index, p) in col.prisms.iter().enumerate() {
-            if !p.is_valid() {
-                return Err(MapError::InvalidPrism { file: c.collision.clone(), index });
+            if let Err(reason) = validate_prism(p) {
+                return Err(MapError::InvalidPrism { file: c.collision.clone(), index, reason });
             }
         }
         prisms.extend(col.prisms);

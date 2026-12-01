@@ -114,6 +114,65 @@ pub fn distance_to_boundary(p: P2, poly: &[P2]) -> f64 {
     (0..n).map(|i| dist(p, closest_on_segment(p, poly[i], poly[(i + 1) % n]))).fold(f64::INFINITY, f64::min)
 }
 
+/// True when segments ab and cd properly cross (touching endpoints don't count).
+pub fn segments_cross(a: P2, b: P2, c: P2, d: P2) -> bool {
+    let (d1, d2) = (cross(c, d, a), cross(c, d, b));
+    let (d3, d4) = (cross(a, b, c), cross(a, b, d));
+    d1 * d2 < 0.0 && d3 * d4 < 0.0
+}
+
+/// A simple polygon: at least 3 distinct vertices and no two non-adjacent
+/// edges cross.
+pub fn is_simple(poly: &[P2]) -> bool {
+    let n = poly.len();
+    if n < 3 {
+        return false;
+    }
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        if dist(a, b) < 1e-9 {
+            return false;
+        }
+        for j in (i + 2)..n {
+            if i == 0 && j == n - 1 {
+                continue; // adjacent through the closing edge
+            }
+            if segments_cross(a, b, poly[j], poly[(j + 1) % n]) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Convex hull (Andrew's monotone chain), counter-clockwise.
+pub fn convex_hull(points: &[P2]) -> Vec<P2> {
+    let mut pts: Vec<P2> = points.to_vec();
+    pts.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    pts.dedup_by(|a, b| dist(*a, *b) < 1e-12);
+    if pts.len() < 3 {
+        return pts;
+    }
+    let mut lower: Vec<P2> = Vec::new();
+    for &p in &pts {
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+    let mut upper: Vec<P2> = Vec::new();
+    for &p in pts.iter().rev() {
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
 fn point_in_triangle(p: P2, a: P2, b: P2, c: P2) -> bool {
     cross(a, b, p) >= 0.0 && cross(b, c, p) >= 0.0 && cross(c, a, p) >= 0.0
 }
@@ -201,6 +260,21 @@ mod tests {
     fn simplify_drops_duplicates_and_collinear() {
         let p = vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0], [0.0, 0.0]];
         assert_eq!(simplify(&p, 1e-6), vec![[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]]);
+    }
+
+    #[test]
+    fn simple_polygons_and_hulls() {
+        let sq = vec![[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]];
+        assert!(is_simple(&sq));
+        let bowtie = vec![[0.0, 0.0], [2.0, 2.0], [2.0, 0.0], [0.0, 2.0]];
+        assert!(!is_simple(&bowtie));
+        let hull = convex_hull(&bowtie);
+        assert!(is_simple(&hull) && signed_area(&hull) > 0.0);
+        assert!((signed_area(&hull) - 4.0).abs() < 1e-12);
+        let l = vec![[0.0, 0.0], [4.0, 0.0], [4.0, 1.0], [1.0, 1.0], [1.0, 3.0], [0.0, 3.0]];
+        assert!(is_simple(&l));
+        assert_eq!(convex_hull(&l).len(), 5);
+        assert!(!is_simple(&[[0.0, 0.0], [1.0, 0.0]]));
     }
 
     #[test]

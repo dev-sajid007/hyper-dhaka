@@ -112,3 +112,19 @@ describe("steps and ledges", () => {
     expect(airborne).toBe(0);
   });
 });
+
+describe("other players", () => {
+  it("are solid and slide aside", () => {
+    const w = { ...world, players: [{ x: 0, y: 0, z: -3 }] };
+    let s = at(0.1, 0);
+    for (let i = 0; i < 60; i++) s = stepMovement(s, { ...idle, moveZ: 1 }, cfg, w, DT);
+    // Walking −Z into a player 3 m ahead: we end up beside or behind it, never inside.
+    expect(Math.hypot(s.x - 0, s.z + 3)).toBeGreaterThanOrEqual(2 * cfg.capsuleRadius + cfg.controllerOffset - 1e-9);
+  });
+
+  it("are ignored when far above or below", () => {
+    const w = { ...world, players: [{ x: 0, y: 5, z: -1 }] };
+    const s = stepMovement(at(0, -0.5), { ...idle, moveZ: 1 }, cfg, w, DT);
+    expect(s.z).toBeLessThan(-0.5);
+  });
+});
