@@ -7,9 +7,14 @@ const STATE_LABEL: Record<string, string> = {
   connecting: "Connecting",
   handshaking: "Handshaking",
   connected: "Connected",
+  reconnecting: "Reconnecting",
+  replaced: "Signed in elsewhere",
+  signed_out: "Signed out",
   closed: "Disconnected",
   error: "Error",
 };
+
+const BAD = new Set(["error", "closed", "replaced", "signed_out"]);
 
 export function Hud({ store }: { store: HudStore }) {
   const s = useSyncExternalStore(store.subscribe, store.get);
@@ -17,14 +22,14 @@ export function Hud({ store }: { store: HudStore }) {
   return (
     <>
       <div className="hud" aria-live="polite">
-        <div className={`status ${ok ? "ok" : s.connection === "error" || s.connection === "closed" ? "bad" : "wait"}`}>
+        <div className={`status ${ok ? "ok" : BAD.has(s.connection) ? "bad" : "wait"}`}>
           <span className="dot" />
           {STATE_LABEL[s.connection] ?? s.connection}
           {s.detail && !ok ? <span className="detail"> — {s.detail}</span> : null}
         </div>
         <dl>
           <dt>Player</dt>
-          <dd>{s.playerId ?? "—"}</dd>
+          <dd>{s.playerName ?? s.playerId ?? "—"}</dd>
           <dt>FPS</dt>
           <dd>{Number.isFinite(s.fps) && s.fps > 0 ? s.fps.toFixed(0) : "—"}</dd>
           <dt>Server tick</dt>
@@ -68,6 +73,33 @@ export function Hud({ store }: { store: HudStore }) {
             ))}
           </select>
         </label>
+      ) : null}
+      {s.playerName ? (
+        <div className="account">
+          <span className="who">
+            {s.playerName}
+            {s.guest ? <span className="badge">guest</span> : null}
+          </span>
+          <button type="button" onClick={store.logout}>
+            {s.guest ? "Leave" : "Sign out"}
+          </button>
+        </div>
+      ) : null}
+      {s.connection === "replaced" ? (
+        <div className="notice" role="alertdialog" aria-label="Session replaced">
+          <p>This account is now playing in another tab or on another device.</p>
+          <button type="button" onClick={store.reconnect}>
+            Play here instead
+          </button>
+        </div>
+      ) : null}
+      {s.connection === "signed_out" ? (
+        <div className="notice" role="alertdialog" aria-label="Signed out">
+          <p>Your session has ended. Sign in again to keep playing.</p>
+          <button type="button" onClick={() => window.location.reload()}>
+            Sign in
+          </button>
+        </div>
       ) : null}
       {s.speedKmh !== null ? <div className="speedo">{Math.round(s.speedKmh)} km/h</div> : null}
       {s.prompt ? <div className="prompt">{s.prompt}</div> : null}

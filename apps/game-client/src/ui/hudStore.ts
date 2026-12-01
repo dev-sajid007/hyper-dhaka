@@ -7,6 +7,8 @@ export interface HudState {
   connection: ConnectionState | "loading";
   detail: string | null;
   playerId: number | null;
+  playerName: string | null;
+  guest: boolean;
   fps: number;
   serverTick: number | null;
   rttMs: number | null;
@@ -32,6 +34,8 @@ export class HudStore {
     connection: "loading",
     detail: null,
     playerId: null,
+    playerName: null,
+    guest: false,
     fps: 0,
     serverTick: null,
     rttMs: null,
@@ -50,6 +54,14 @@ export class HudStore {
     speedKmh: null,
   };
   private presetListener: ((p: PresetName) => void) | null = null;
+  private actions: { reconnect?: () => void; logout?: () => void } = {};
+
+  setActions(actions: { reconnect?: () => void; logout?: () => void }): void {
+    this.actions = actions;
+  }
+
+  reconnect = (): void => this.actions.reconnect?.();
+  logout = (): void => this.actions.logout?.();
 
   onPreset(fn: (p: PresetName) => void): void {
     this.presetListener = fn;

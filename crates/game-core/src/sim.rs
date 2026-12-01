@@ -28,6 +28,21 @@ pub struct PlayerTag {
     pub spawn: Vec3,
 }
 
+/// Who a player is: an account or a guest session.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    /// Stable unique key: the account id, or `guest:<uuid>`.
+    pub key: String,
+    pub name: String,
+    pub guest: bool,
+}
+
+impl Identity {
+    pub fn guest(n: u32) -> Self {
+        Self { key: format!("guest:test-{n}"), name: format!("guest-{n}"), guest: true }
+    }
+}
+
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Kinematics(pub PlayerKinematics);
 
@@ -341,7 +356,28 @@ impl Simulation {
         spawns.first().copied().unwrap_or(Vec3::ZERO)
     }
 
+    /// Spawn an anonymous test player (unique guest identity).
     pub fn spawn_player(&mut self) -> Spawned {
+        let n = self.next_player;
+        self.spawn_identified(Identity::guest(n))
+    }
+
+    /// The player currently connected with identity `key`, if any.
+    pub fn player_with_key(&mut self, key: &str) -> Option<PlayerId> {
+        let entity = self.world.query::<(Entity, &Identity)>().iter(&self.world).find(|(_, i)| i.key == key)?.0;
+        self.players.iter().find(|(_, e)| **e == entity).map(|(p, _)| *p)
+    }
+
+    /// Where a player is (their vehicle's position while driving).
+    pub fn focus(&self, player: PlayerId) -> Option<(EntityId, Vec3, Option<EntityId>)> {
+        let &e = self.players.get(&player)?;
+        let net = self.world.get::<NetId>(e)?.0;
+        let pos = self.world.get::<Kinematics>(e)?.0.position;
+        let seat = self.world.get::<Seat>(e).and_then(|s| s.0);
+        Some((net, pos, seat))
+    }
+
+    pub fn spawn_identified(&mut self, identity: Identity) -> Spawned {
         let spawn = self.pick_spawn();
         let player = self.next_player;
         let entity = self.next_entity;
@@ -357,6 +393,7 @@ impl Simulation {
                 InputQueue::default(),
                 LastSafe(start),
                 Seat::default(),
+                identity,
             ))
             .id();
         self.world.resource_mut::<Physics>().0.add_player(entity, spawn);
@@ -410,9 +447,9 @@ impl Simulation {
     pub fn entity_states(&mut self) -> Vec<EntityState> {
         let mut out: Vec<EntityState> = self
             .world
-            .query::<(&NetId, &Kinematics, &Seat)>()
+            .query::<(&NetId, &Kinematics, &Seat, &Identity)>()
             .iter(&self.world)
-            .map(|(id, k, seat)| EntityState {
+            .map(|(id, k, seat, who)| EntityState {
                 id: id.0,
                 kind: EntityKind::Player,
                 position: k.0.position,
@@ -420,6 +457,7 @@ impl Simulation {
                 velocity: k.0.velocity,
                 vehicle: None,
                 seat: seat.0,
+                name: Some(who.name.clone()),
             })
             .collect();
         out.extend(self.world.query::<(&NetId, &Vehicle)>().iter(&self.world).map(|(id, v)| EntityState {
@@ -435,6 +473,7 @@ impl Simulation {
                 speed: v.kin.speed,
             }),
             seat: None,
+            name: None,
         }));
         out.sort_by_key(|e| e.id);
         out

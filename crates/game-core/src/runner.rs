@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use game_protocol::{encode_server, Input, MovementConfig, PlayerId, ServerMessage, Snapshot, WorldConfig};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::{Simulation, Spawned, TickScheduler};
+use crate::{Identity, Simulation, SpatialGrid, Spawned, TickScheduler};
 
 /// Encoded server→client frame.
 pub type Frame = Vec<u8>;
@@ -27,6 +27,8 @@ pub struct SimConfig {
     /// disconnected as a slow consumer.
     pub slow_consumer_snapshots: u32,
     pub metrics_interval: Duration,
+    /// Clients receive entities within this distance of their player (m).
+    pub interest_radius: f32,
 }
 
 impl Default for SimConfig {
@@ -38,6 +40,7 @@ impl Default for SimConfig {
             command_capacity: 4096,
             slow_consumer_snapshots: 40,
             metrics_interval: Duration::from_secs(10),
+            interest_radius: 160.0,
         }
     }
 }
@@ -56,14 +59,36 @@ pub struct Metrics {
     pub ticks_dropped: AtomicU64,
     /// Player steps rejected by the collision invariants and rolled back.
     pub collision_recoveries: AtomicU64,
+    /// Older sessions disconnected because the same account joined again.
+    pub sessions_replaced: AtomicU64,
+    /// Total snapshot bytes sent since start (all clients).
+    pub snapshot_bytes_total: AtomicU64,
+    /// Entities in the most recent snapshot, summed over clients.
+    pub snapshot_entities_sent: AtomicU64,
+    /// WebSocket handshakes refused for a missing or bad session ticket.
+    pub auth_rejected: AtomicU64,
+    /// Cumulative simulation step time (µs) and the slowest step since start.
+    pub tick_us_total: AtomicU64,
+    pub tick_us_max: AtomicU64,
+    /// Cumulative snapshot build + encode + send time (µs) and broadcast count.
+    pub broadcast_us_total: AtomicU64,
+    pub broadcasts: AtomicU64,
+}
+
+/// Why the simulation disconnected a client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KickReason {
+    SlowConsumer,
+    SessionReplaced,
 }
 
 pub struct JoinRequest {
     /// Bounded outbox the connection's writer task drains.
     pub outbox: mpsc::Sender<Frame>,
-    /// Fired when the simulation disconnects this client (slow consumer).
-    /// Dropped without firing when the player is removed for other reasons.
-    pub kick: oneshot::Sender<()>,
+    /// Fired when the simulation disconnects this client. Dropped without
+    /// firing when the player is removed for other reasons.
+    pub kick: oneshot::Sender<KickReason>,
+    pub identity: Identity,
     pub reply: oneshot::Sender<Spawned>,
 }
 
@@ -90,11 +115,15 @@ pub struct SimClient {
 impl SimClient {
     pub async fn join(
         &self,
+        identity: Identity,
         outbox: mpsc::Sender<Frame>,
-        kick: oneshot::Sender<()>,
+        kick: oneshot::Sender<KickReason>,
     ) -> Result<Spawned, SimUnavailable> {
         let (reply, rx) = oneshot::channel();
-        self.tx.send(SimCommand::Join(JoinRequest { outbox, kick, reply })).await.map_err(|_| SimUnavailable)?;
+        self.tx
+            .send(SimCommand::Join(JoinRequest { outbox, kick, identity, reply }))
+            .await
+            .map_err(|_| SimUnavailable)?;
         rx.await.map_err(|_| SimUnavailable)
     }
 
@@ -180,7 +209,7 @@ pub fn spawn_simulation(
 
 struct ClientSlot {
     outbox: mpsc::Sender<Frame>,
-    kick: Option<oneshot::Sender<()>>,
+    kick: Option<oneshot::Sender<KickReason>>,
     full_streak: u32,
 }
 
@@ -239,13 +268,19 @@ impl Loop {
                         );
                     }
                 }
+                let us = d.as_micros() as u64;
+                self.metrics.tick_us_total.fetch_add(us, Ordering::Relaxed);
+                self.metrics.tick_us_max.fetch_max(us, Ordering::Relaxed);
                 window_max = window_max.max(d);
                 window_sum += d;
                 window_ticks += 1;
             }
             self.metrics.tick.store(u64::from(self.sim.tick()), Ordering::Relaxed);
             if adv.snapshot {
+                let t0 = Instant::now();
                 self.broadcast();
+                self.metrics.broadcast_us_total.fetch_add(t0.elapsed().as_micros() as u64, Ordering::Relaxed);
+                self.metrics.broadcasts.fetch_add(1, Ordering::Relaxed);
             }
             if now >= report_at {
                 let m = &self.metrics;
@@ -288,7 +323,13 @@ impl Loop {
     fn handle(&mut self, cmd: SimCommand) {
         match cmd {
             SimCommand::Join(req) => {
-                let spawned = self.sim.spawn_player();
+                // One live session per identity: the newest wins.
+                if let Some(old) = self.sim.player_with_key(&req.identity.key) {
+                    tracing::info!(player = old, key = %req.identity.key, "replacing older session");
+                    self.metrics.sessions_replaced.fetch_add(1, Ordering::Relaxed);
+                    self.remove(old, Some(KickReason::SessionReplaced));
+                }
+                let spawned = self.sim.spawn_identified(req.identity);
                 if req.reply.send(spawned).is_err() {
                     // Connection vanished while joining.
                     self.sim.despawn_player(spawned.player);
@@ -300,21 +341,19 @@ impl Loop {
                 tracing::info!(player = spawned.player, entity = spawned.entity, "player joined");
             }
             SimCommand::Input { player, input } => self.sim.push_input(player, input),
-            SimCommand::Leave { player } => self.remove(player, false),
+            SimCommand::Leave { player } => self.remove(player, None),
         }
     }
 
-    fn remove(&mut self, player: PlayerId, kicked: bool) {
+    fn remove(&mut self, player: PlayerId, kick: Option<KickReason>) {
         if let Some(mut slot) = self.clients.remove(&player) {
-            if kicked {
-                if let Some(k) = slot.kick.take() {
-                    let _ = k.send(());
-                }
+            if let (Some(reason), Some(k)) = (kick, slot.kick.take()) {
+                let _ = k.send(reason);
             }
         }
         if self.sim.despawn_player(player) {
             self.metrics.players.store(self.sim.player_count() as u64, Ordering::Relaxed);
-            tracing::info!(player, kicked, "player left");
+            tracing::info!(player, ?kick, "player left");
         }
     }
 
@@ -322,13 +361,25 @@ impl Loop {
         let tick = self.sim.tick();
         let entities = self.sim.entity_states();
         let removed = self.sim.take_removed();
+        let grid = SpatialGrid::build(&entities, self.config.interest_radius.max(16.0) / 2.0);
         let mut to_kick = Vec::new();
         let mut to_drop = Vec::new();
+        let mut sent_entities = 0u64;
         for (&player, slot) in &mut self.clients {
+            // Interest management: only entities near this player (or their
+            // vehicle), plus the player's own entity and vehicle.
+            let visible = match self.sim.focus(player) {
+                Some((own, at, seat)) => {
+                    let always: Vec<u32> = std::iter::once(own).chain(seat).collect();
+                    grid.visible(&entities, at, self.config.interest_radius, &always)
+                }
+                None => Vec::new(),
+            };
+            sent_entities += visible.len() as u64;
             let msg = ServerMessage::Snapshot(Snapshot {
                 tick,
                 ack_seq: self.sim.ack_seq(player),
-                entities: entities.clone(),
+                entities: visible,
                 removed: removed.clone(),
             });
             let bytes = match encode_server(&msg) {
@@ -339,6 +390,7 @@ impl Loop {
                 }
             };
             self.metrics.last_snapshot_bytes.store(bytes.len() as u64, Ordering::Relaxed);
+            self.metrics.snapshot_bytes_total.fetch_add(bytes.len() as u64, Ordering::Relaxed);
             match slot.outbox.try_send(bytes) {
                 Ok(()) => slot.full_streak = 0,
                 Err(mpsc::error::TrySendError::Full(_)) => {
@@ -350,13 +402,14 @@ impl Loop {
                 Err(mpsc::error::TrySendError::Closed(_)) => to_drop.push(player),
             }
         }
+        self.metrics.snapshot_entities_sent.store(sent_entities, Ordering::Relaxed);
         for p in to_kick {
             tracing::warn!(player = p, "disconnecting slow consumer");
             self.metrics.slow_consumer_kicks.fetch_add(1, Ordering::Relaxed);
-            self.remove(p, true);
+            self.remove(p, Some(KickReason::SlowConsumer));
         }
         for p in to_drop {
-            self.remove(p, false);
+            self.remove(p, None);
         }
     }
 }
@@ -388,10 +441,10 @@ mod tests {
         }
         let (tx_a, mut rx_a) = mpsc::channel(8);
         let (kick_a, _kick_rx_a) = oneshot::channel();
-        let a = client.join(tx_a, kick_a).await.unwrap();
+        let a = client.join(Identity::guest(1), tx_a, kick_a).await.unwrap();
         let (tx_b, mut rx_b) = mpsc::channel(8);
         let (kick_b, _kick_rx_b) = oneshot::channel();
-        let b = client.join(tx_b, kick_b).await.unwrap();
+        let b = client.join(Identity::guest(2), tx_b, kick_b).await.unwrap();
 
         let snap = loop {
             let s = next_snapshot(&mut rx_a).await;
@@ -425,9 +478,30 @@ mod tests {
             spawn_simulation(&game_world::test_map(), game_player::default_movement(), config).unwrap();
         let (tx, _rx_never_read) = mpsc::channel(1);
         let (kick, kick_rx) = oneshot::channel();
-        client.join(tx, kick).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(2), kick_rx).await.unwrap().unwrap();
+        client.join(Identity::guest(1), tx, kick).await.unwrap();
+        let reason = tokio::time::timeout(Duration::from_secs(2), kick_rx).await.unwrap().unwrap();
+        assert_eq!(reason, KickReason::SlowConsumer);
         assert_eq!(client.metrics().slow_consumer_kicks.load(Ordering::Relaxed), 1);
+        thread.shutdown();
+    }
+
+    #[tokio::test]
+    async fn same_account_replaces_older_session() {
+        let (client, thread) = start();
+        let me = Identity { key: "user-1".into(), name: "rahim".into(), guest: false };
+        let (tx_a, _rx_a) = mpsc::channel(64);
+        let (kick_a, kick_rx_a) = oneshot::channel();
+        let a = client.join(me.clone(), tx_a, kick_a).await.unwrap();
+        let (tx_b, mut rx_b) = mpsc::channel(64);
+        let (kick_b, _kick_rx_b) = oneshot::channel();
+        let b = client.join(me, tx_b, kick_b).await.unwrap();
+        assert_ne!(a.player, b.player);
+        let reason = tokio::time::timeout(Duration::from_secs(2), kick_rx_a).await.unwrap().unwrap();
+        assert_eq!(reason, KickReason::SessionReplaced);
+        let s = next_snapshot(&mut rx_b).await;
+        let names: Vec<_> = s.entities.iter().filter_map(|e| e.name.clone()).collect();
+        assert_eq!(names, vec!["rahim".to_string()], "only the new session remains");
+        assert_eq!(client.metrics().sessions_replaced.load(Ordering::Relaxed), 1);
         thread.shutdown();
     }
 }

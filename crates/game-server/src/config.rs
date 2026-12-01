@@ -17,6 +17,37 @@ pub struct ServerConfig {
     pub world: WorldChoice,
     /// Directory containing `maps/<name>/build`.
     pub assets_dir: PathBuf,
+    pub env: Environment,
+    /// PostgreSQL URL. Without one, accounts are disabled (guests only).
+    pub database_url: Option<Secret>,
+    /// HMAC key for session tickets (≥ 32 bytes). Random per process if unset
+    /// in development.
+    pub auth_secret: Option<Secret>,
+    pub allow_guests: bool,
+    /// Mark the refresh cookie `Secure` (HTTPS only).
+    pub cookie_secure: bool,
+    /// Take the client IP for rate limits from `X-Forwarded-For`.
+    pub trust_proxy: bool,
+    /// Snapshot interest radius (m).
+    pub interest_radius: f32,
+    /// Serve `/metrics` (Prometheus text).
+    pub metrics: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Environment {
+    Development,
+    Production,
+}
+
+/// A configuration value that must never be logged.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(<redacted>)")
+    }
 }
 
 /// Which world the server simulates.
@@ -40,6 +71,10 @@ pub enum ConfigError {
     BadOrigin(String),
     #[error("GAME_WORLD {0:?} must be `test-yard` or a map name of letters, digits, '-' or '_'")]
     BadWorld(String),
+    #[error("GAME_AUTH_SECRET must be at least 32 bytes")]
+    WeakSecret,
+    #[error("GAME_ENV=production requires {0}")]
+    Production(&'static str),
 }
 
 impl Default for ServerConfig {
@@ -53,7 +88,23 @@ impl Default for ServerConfig {
             max_input_rate: 60,
             world: WorldChoice::Map("mirpur10".into()),
             assets_dir: PathBuf::from("assets"),
+            env: Environment::Development,
+            database_url: None,
+            auth_secret: None,
+            allow_guests: true,
+            cookie_secure: false,
+            trust_proxy: false,
+            interest_radius: 160.0,
+            metrics: true,
         }
+    }
+}
+
+fn parse_bool(var: &'static str, value: &str) -> Result<bool, ConfigError> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Ok(true),
+        "0" | "false" | "no" | "off" => Ok(false),
+        _ => Err(ConfigError::Parse { var, value: value.into(), reason: "expected true or false".into() }),
     }
 }
 
@@ -77,6 +128,43 @@ impl ServerConfig {
     /// Build from an arbitrary variable source (testable).
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let mut c = Self::default();
+        // The environment sets the defaults the other variables override.
+        if let Some(v) = get("GAME_ENV") {
+            c.env = match v.trim() {
+                "development" | "dev" | "test" => Environment::Development,
+                "production" | "prod" => Environment::Production,
+                _ => {
+                    return Err(ConfigError::Parse {
+                        var: "GAME_ENV",
+                        value: v,
+                        reason: "expected development or production".into(),
+                    })
+                }
+            };
+        }
+        if c.env == Environment::Production {
+            c.allow_guests = false;
+            c.cookie_secure = true;
+            c.metrics = false;
+        }
+        let non_empty = |k: &str| get(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        c.database_url = non_empty("DATABASE_URL").map(Secret);
+        c.auth_secret = non_empty("GAME_AUTH_SECRET").map(Secret);
+        if let Some(v) = get("GAME_ALLOW_GUESTS") {
+            c.allow_guests = parse_bool("GAME_ALLOW_GUESTS", &v)?;
+        }
+        if let Some(v) = get("GAME_COOKIE_SECURE") {
+            c.cookie_secure = parse_bool("GAME_COOKIE_SECURE", &v)?;
+        }
+        if let Some(v) = get("GAME_TRUST_PROXY") {
+            c.trust_proxy = parse_bool("GAME_TRUST_PROXY", &v)?;
+        }
+        if let Some(v) = get("GAME_METRICS") {
+            c.metrics = parse_bool("GAME_METRICS", &v)?;
+        }
+        if let Some(v) = get("GAME_INTEREST_RADIUS") {
+            c.interest_radius = parse_num("GAME_INTEREST_RADIUS", &v, 20, 5000)? as f32;
+        }
         if let Some(v) = get("GAME_BIND") {
             c.bind = v.trim().parse().map_err(|e: std::net::AddrParseError| ConfigError::Parse {
                 var: "GAME_BIND",
@@ -121,6 +209,26 @@ impl ServerConfig {
                 && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_');
             if !ok {
                 return Err(ConfigError::BadWorld(name.clone()));
+            }
+        }
+        if self.auth_secret.as_ref().is_some_and(|s| s.0.len() < 32) {
+            return Err(ConfigError::WeakSecret);
+        }
+        if self.env == Environment::Production {
+            if self.auth_secret.is_none() {
+                return Err(ConfigError::Production("GAME_AUTH_SECRET"));
+            }
+            if self.database_url.is_none() {
+                return Err(ConfigError::Production("DATABASE_URL"));
+            }
+            if self.allow_guests {
+                return Err(ConfigError::Production("GAME_ALLOW_GUESTS=false (guest play is development-only)"));
+            }
+            if !self.cookie_secure {
+                return Err(ConfigError::Production("GAME_COOKIE_SECURE=true"));
+            }
+            if self.allowed_origins.iter().any(|o| !o.starts_with("https://")) {
+                return Err(ConfigError::Production("https:// origins in GAME_ALLOWED_ORIGINS"));
             }
         }
         for o in &self.allowed_origins {
@@ -188,5 +296,45 @@ mod tests {
         assert!(matches!(from(&[("GAME_ALLOWED_ORIGINS", "localhost:5173")]), Err(ConfigError::BadOrigin(_))));
         assert!(matches!(from(&[("GAME_BIND", "nope")]), Err(ConfigError::Parse { .. })));
         assert!(matches!(from(&[("GAME_WORLD", "../etc")]), Err(ConfigError::BadWorld(_))));
+        assert!(matches!(from(&[("GAME_AUTH_SECRET", "short")]), Err(ConfigError::WeakSecret)));
+        assert!(matches!(from(&[("GAME_ALLOW_GUESTS", "maybe")]), Err(ConfigError::Parse { .. })));
+        assert!(matches!(from(&[("GAME_ENV", "staging")]), Err(ConfigError::Parse { .. })));
+        assert!(matches!(from(&[("GAME_INTEREST_RADIUS", "5")]), Err(ConfigError::Range { .. })));
+    }
+
+    #[test]
+    fn development_defaults_allow_guests() {
+        let c = from(&[]).unwrap();
+        assert_eq!(c.env, Environment::Development);
+        assert!(c.allow_guests && !c.cookie_secure && c.metrics);
+        assert_eq!((c.database_url, c.auth_secret), (None, None));
+        assert_eq!(c.interest_radius, 160.0);
+    }
+
+    #[test]
+    fn production_is_locked_down() {
+        let secret = "s".repeat(32);
+        let base = [
+            ("GAME_ENV", "production"),
+            ("GAME_AUTH_SECRET", secret.as_str()),
+            ("DATABASE_URL", "postgres://u:p@db/hd"),
+            ("GAME_ALLOWED_ORIGINS", "https://play.example"),
+        ];
+        let c = from(&base).unwrap();
+        assert!(!c.allow_guests && c.cookie_secure && !c.metrics);
+        assert_eq!(format!("{:?}", c.database_url), "Some(Secret(<redacted>))");
+        for missing in ["GAME_AUTH_SECRET", "DATABASE_URL"] {
+            let pairs: Vec<_> = base.iter().copied().filter(|(k, _)| *k != missing).collect();
+            assert!(matches!(from(&pairs), Err(ConfigError::Production(_))), "{missing}");
+        }
+        let mut guests = base.to_vec();
+        guests.push(("GAME_ALLOW_GUESTS", "true"));
+        assert!(matches!(from(&guests), Err(ConfigError::Production(_))));
+        let mut insecure = base.to_vec();
+        insecure.push(("GAME_COOKIE_SECURE", "false"));
+        assert!(matches!(from(&insecure), Err(ConfigError::Production(_))));
+        let mut http = base.to_vec();
+        http[3] = ("GAME_ALLOWED_ORIGINS", "http://play.example");
+        assert!(matches!(from(&http), Err(ConfigError::Production(_))));
     }
 }

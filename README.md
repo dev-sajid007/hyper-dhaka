@@ -4,7 +4,14 @@
 
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
-**Current milestone: M06.** There are drivable vehicles: a compact car and a CNG auto-rickshaw are parked near the spawns. Walk up, press **E** to drive (W/S throttle and brake, A/D steer, Space handbrake), and press **E** again to get out when slow. Driving is server-authoritative and client-predicted, with a chase camera and speedometer.
+**Current milestone: M07.** Players sign in.
+- **Accounts:** username and password accounts in PostgreSQL. Guest play stays available in development only.
+- **Sessions:** a short-lived signed ticket opens the game connection. Signing in again elsewhere replaces the older session, and the client reconnects with backoff.
+- **Interest management:** each client receives only the entities near it.
+- **Nameplates** float over other players.
+- **Load test:** a headless bot swarm measures the server ([results](docs/milestones/M07.md#load-test-2026-12-01)).
+
+**M06:** there are drivable vehicles: a compact car and a CNG auto-rickshaw are parked near the spawns. Walk up, press **E** to drive (W/S throttle and brake, A/D steer, Space handbrake), and press **E** again to get out when slow. Driving is server-authoritative and client-predicted, with a chase camera and speedometer.
 
 **M05:** players collide with each other. Map colliders are validated and repaired, and the server checks collision invariants every tick, with recovery and metrics. Fuzz and parity tests run on the real map.
 
@@ -26,7 +33,7 @@ Map data © OpenStreetMap contributors, ODbL: see [assets/maps/mirpur10/LICENSE.
 - a procedurally animated humanoid
 - an orbit camera with collision and zoom
 
-Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md).
+Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md), [M07](docs/milestones/M07.md).
 
 ## Requirements
 
@@ -35,16 +42,19 @@ Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02]
 | Rust | stable (verified on 1.100.1) | install via [rustup](https://rustup.rs) with `rustfmt` and `clippy` |
 | Node.js | 24 | client tooling only |
 | pnpm | 12 (`packageManager` pinned in `package.json`) | `corepack enable` installs it |
-| Docker + Compose | optional | for `docker compose up --build` |
-
-No database or Redis is needed.
+| Docker + Compose | optional | for `docker compose up --build` and the development database |
+| PostgreSQL | 17 (any ≥ 13) | for accounts; without `DATABASE_URL` the server runs guests-only |
 
 ## Run natively
 
 ```bash
+docker compose up -d postgres       # 127.0.0.1:55432 (development credentials)
 cargo build --workspace
-cargo run -p game-server            # http://127.0.0.1:8080 (run from the repo root)
+DATABASE_URL=postgres://hyper:hyper-dev-only@127.0.0.1:55432/hyper_dhaka \
+  cargo run -p game-server          # http://127.0.0.1:8080 (run from the repo root)
 ```
+
+Migrations run automatically at startup. Without `DATABASE_URL` the server starts guests-only.
 
 In a second terminal:
 
@@ -53,7 +63,11 @@ pnpm install --frozen-lockfile
 pnpm --filter game-client dev       # http://localhost:5173
 ```
 
-Open http://localhost:5173 in two browser tabs. Click the canvas to capture the mouse.
+Open http://localhost:5173, then create an account or choose **Play as guest**. Click the canvas to capture the mouse.
+
+- **Returning visits** resume the session from an HttpOnly refresh cookie.
+- **A second tab on the same account** replaces the first.
+- **To see two players**, use two different accounts, or a guest at http://127.0.0.1:5173. That origin is a different site, so it does not share the cookie.
 
 | Key | Action |
 |---|---|
@@ -97,6 +111,14 @@ Copy `.env.example` to `.env`, or export the variables before running. The serve
 | `GAME_MAX_INPUT_RATE` | `60` | inputs/second per session (token bucket) |
 | `GAME_WORLD` | `mirpur10` | generated map name under `GAME_ASSETS_DIR/maps/`, or `test-yard` |
 | `GAME_ASSETS_DIR` | `assets` | directory holding `maps/<name>/build` (relative to the working directory) |
+| `GAME_ENV` | `development` | `production` requires `GAME_AUTH_SECRET`, `DATABASE_URL`, secure cookies and `https://` origins, and refuses guests |
+| `DATABASE_URL` | unset | PostgreSQL for accounts; unset = guests only |
+| `GAME_AUTH_SECRET` | random per start | HMAC key for session tickets, at least 32 bytes (`openssl rand -base64 48`) |
+| `GAME_ALLOW_GUESTS` | `true` (dev) / `false` (prod) | allow `POST /api/v1/auth/guest` |
+| `GAME_COOKIE_SECURE` | `false` (dev) / `true` (prod) | mark the refresh cookie `Secure` |
+| `GAME_TRUST_PROXY` | `false` | take the client IP for rate limits from `X-Forwarded-For` (behind a reverse proxy only) |
+| `GAME_INTEREST_RADIUS` | `160` | metres around a player whose entities are sent to it (20–5000) |
+| `GAME_METRICS` | `true` (dev) / `false` (prod) | serve `/metrics` |
 | `RUST_LOG` | `info` | tracing filter |
 | `VITE_WS_URL` | `ws://localhost:8080/ws` | client WebSocket URL; the HTTP API base is derived from it |
 
@@ -106,9 +128,16 @@ Copy `.env.example` to `.env`, or export the variables before running. The serve
 |---|---|---|
 | GET | `/healthz` | 200 while the process is up |
 | GET | `/readyz` | 200 once the simulation thread runs, otherwise 503 |
-| GET | `/api/v1/config` | protocol version, rates, movement rules and the world layout (JSON) |
+| GET | `/api/v1/config` | protocol version, rates, movement rules, vehicles, auth options and the world layout (JSON) |
+| POST | `/api/v1/auth/register` | `{username, password}` → session; sets the refresh cookie |
+| POST | `/api/v1/auth/login` | same, for an existing account (rate-limited per IP and per username) |
+| POST | `/api/v1/auth/refresh` | refresh cookie → new session ticket; rotates the cookie |
+| POST | `/api/v1/auth/logout` | revokes the cookie's session family and clears it |
+| POST | `/api/v1/auth/guest` | guest session (development only) |
+| GET | `/api/v1/auth/me` | `Authorization: Bearer <ticket>` → user |
+| GET | `/metrics` | simulation counters, Prometheus text (development) |
 | GET | `/maps/<name>/…` | the active map's `manifest.json` and content-hashed chunk files |
-| GET (upgrade) | `/ws` | realtime protocol (binary MessagePack) |
+| GET (upgrade) | `/ws` | realtime protocol (binary MessagePack); the `hello` must carry a session ticket |
 
 ## Client assets
 
@@ -132,16 +161,32 @@ The importer reads only the pinned extract `assets/maps/mirpur10/source/overpass
 
 `cargo test` fails if the committed build is stale.
 
+## Load test
+
+```bash
+cargo build --release -p game-server -p game-loadtest
+GAME_MAX_CONNECTIONS=256 ./target/release/game-server &
+./target/release/game-loadtest --bots 50 --secs 30
+```
+
+It joins N guest bots that random-walk. It then prints:
+
+- bandwidth, snapshot size and entity counts per client
+- ping RTT
+- server step and snapshot fan-out time, read from `/metrics`
+
 ## Checks
 
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+TEST_DATABASE_URL=postgres://hyper:hyper-dev-only@127.0.0.1:55432/hyper_dhaka cargo test --workspace
 pnpm -r typecheck
 pnpm -r test
 pnpm --filter game-client build
 ```
+
+Without `TEST_DATABASE_URL`, the PostgreSQL-backed tests print a notice and skip. CI always runs them.
 
 `cargo test -p game-protocol` regenerates the TypeScript contracts in `packages/game-types/src/generated` and checks the MessagePack fixtures in `crates/game-protocol/fixtures`. `crates/game-player/fixtures/parity_open_ground.json` is a server movement trajectory that the client test suite replays, so the two movement implementations cannot drift apart. After an intentional protocol change, regenerate the fixtures:
 
@@ -158,8 +203,8 @@ apps/game-client/        Vite + Babylon.js + React HUD
   src/world/             scene, sky/IBL, materials, chunk streaming
   src/player/            controls, movement model, prediction, interpolation
   src/vehicle/           driving model, vehicle prediction, vehicle meshes
-  src/network/           WebSocket transport, config fetch, latency simulation
-  src/ui/                HUD
+  src/network/           auth client, WebSocket transport with reconnect, config fetch, latency simulation
+  src/ui/                sign-in screen, HUD, nameplates
 crates/
   game-protocol/         wire contracts, codec, validation, ts-rs export
   game-world/            test map, map loading/validation, polygon geometry
@@ -169,8 +214,12 @@ crates/
   game-player/           movement rules
   game-vehicle/          vehicle specs and driving model
   game-core/             ECS simulation, tick scheduler, simulation thread
-  game-network/          sessions, input admission, snapshot delivery
-  game-server/           Axum entrypoint, configuration
+  game-network/          sessions, ticket check, input admission, snapshot delivery
+  game-auth/             Argon2id passwords, signed session tickets, refresh tokens, rate limits
+  game-storage/          PostgreSQL accounts and refresh tokens (SQLx)
+  game-server/           Axum entrypoint, auth endpoints, configuration
+  game-loadtest/         headless bot swarm
+migrations/              SQL migrations (embedded in the server binary)
 packages/game-types/     generated TypeScript contracts
 infrastructure/docker/   Dockerfiles
 assets/maps/mirpur10/    pinned OSM source, generated chunks, ODbL notice

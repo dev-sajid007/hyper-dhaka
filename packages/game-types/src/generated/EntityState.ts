@@ -16,4 +16,8 @@ vehicle?: VehicleInfo | null,
 /**
  * Present on players sitting in a vehicle: that vehicle's entity id.
  */
-seat?: number | null, };
+seat?: number | null, 
+/**
+ * Display name, present on players.
+ */
+name?: string | null, };

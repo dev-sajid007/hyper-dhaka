@@ -7,6 +7,20 @@ on:
 jobs:
   rust:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: hyper
+          POSTGRES_PASSWORD: hyper-ci
+          POSTGRES_DB: hyper_dhaka
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hyper -d hyper_dhaka"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://hyper:hyper-ci@localhost:5432/hyper_dhaka
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

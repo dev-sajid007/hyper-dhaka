@@ -4,6 +4,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo .cargo
 COPY crates crates
+# SQL migrations are embedded into the binary at compile time.
+COPY migrations migrations
 RUN cargo build --release --locked -p game-server
 
 FROM debian:bookworm-slim

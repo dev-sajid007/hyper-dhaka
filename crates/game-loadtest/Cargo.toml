@@ -1,0 +1,18 @@
+[package]
+name = "game-loadtest"
+description = "Headless bot swarm: connects N guest sessions, random-walks them and reports server and bandwidth figures"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+game-protocol.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+rand.workspace = true
+
+[lints]
+workspace = true

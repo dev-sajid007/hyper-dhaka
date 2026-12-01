@@ -30,3 +30,8 @@ export type { VehicleInfo } from "./generated/VehicleInfo";
 export type { VehicleModel } from "./generated/VehicleModel";
 export type { VehicleSpawn } from "./generated/VehicleSpawn";
 export type { VehicleSpec } from "./generated/VehicleSpec";
+export type { AuthConfig } from "./generated/AuthConfig";
+export type { AuthError } from "./generated/AuthError";
+export type { Credentials } from "./generated/Credentials";
+export type { Session } from "./generated/Session";
+export type { UserInfo } from "./generated/UserInfo";

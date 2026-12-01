@@ -1,6 +1,7 @@
 //! Axum gateway wiring: HTTP endpoints, WebSocket upgrade and the simulation
 //! thread lifecycle.
 
+mod auth;
 mod config;
 
 use std::net::SocketAddr;
@@ -12,17 +13,21 @@ use axum::extract::{State, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::routing::post;
 use axum::{Json, Router};
+use game_auth::TicketKey;
 use game_core::{spawn_simulation, SimClient, SimConfig, SimThread};
-use game_network::{run_connection, NetLimits};
-use game_protocol::{PublicConfig, MAX_CLIENT_MESSAGE_BYTES, PROTOCOL_VERSION};
+use game_network::{run_connection, Authenticator, NetLimits};
+use game_protocol::{AuthConfig, PublicConfig, MAX_CLIENT_MESSAGE_BYTES, PROTOCOL_VERSION};
+use game_storage::Store;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 
-pub use config::{ConfigError, ServerConfig, WorldChoice};
+use crate::auth::{AuthOptions, AuthService};
+pub use config::{ConfigError, Environment, Secret, ServerConfig, WorldChoice};
 
 /// Transport-level frame cap. Kept above the protocol limit so oversized
 /// messages get an explicit `message_too_large` error before the close.
@@ -35,6 +40,8 @@ struct AppState {
     public: Arc<PublicConfig>,
     allowed_origins: Arc<Vec<String>>,
     connections: Arc<Semaphore>,
+    auth: Arc<AuthService>,
+    authenticator: Authenticator,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +54,8 @@ pub enum StartError {
     Map(#[from] game_world::MapError),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
+    #[error("database: {0}")]
+    Storage(#[from] game_storage::StoreError),
 }
 
 /// A started server: the bound HTTP listener plus the simulation thread.
@@ -78,7 +87,51 @@ impl Server {
         };
         game_world::validate(&world, movement.capsule_radius)?;
 
-        let sim_config = SimConfig { tick_hz: config.tick_hz, snapshot_hz: config.snapshot_hz, ..SimConfig::default() };
+        let store = match &config.database_url {
+            Some(url) => {
+                let store = Store::connect(&url.0, 16).await?;
+                tracing::info!("database connected, migrations applied; accounts enabled");
+                Some(store)
+            }
+            None => {
+                tracing::warn!("DATABASE_URL not set: accounts disabled, guests only");
+                None
+            }
+        };
+        let key = match &config.auth_secret {
+            Some(secret) => TicketKey::new(secret.0.as_bytes()),
+            None => {
+                tracing::warn!("GAME_AUTH_SECRET not set: using a random key; tickets do not survive restarts");
+                TicketKey::random()
+            }
+        };
+        let auth = Arc::new(AuthService::new(AuthOptions {
+            store,
+            key,
+            guests: config.allow_guests,
+            cookie_secure: config.cookie_secure,
+            trust_proxy: config.trust_proxy,
+        }));
+        if let Some(store) = auth.store().cloned() {
+            tokio::spawn(async move {
+                let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
+                loop {
+                    every.tick().await;
+                    match store.purge_expired().await {
+                        Ok(n) if n > 0 => tracing::info!(purged = n, "expired refresh tokens removed"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("refresh token purge failed: {e}"),
+                    }
+                }
+            });
+        }
+
+        let sim_config = SimConfig {
+            tick_hz: config.tick_hz,
+            snapshot_hz: config.snapshot_hz,
+            interest_radius: config.interest_radius,
+            ..SimConfig::default()
+        };
         let (sim, sim_thread) = spawn_simulation(&world, movement.clone(), sim_config)?;
 
         let public = PublicConfig {
@@ -89,6 +142,7 @@ impl Server {
             max_message_bytes: MAX_CLIENT_MESSAGE_BYTES as u32,
             movement,
             vehicles: game_vehicle::all_specs(),
+            auth: AuthConfig { accounts: auth.accounts(), guests: auth.guests() },
             world,
         };
         let state = AppState {
@@ -97,8 +151,10 @@ impl Server {
             public: Arc::new(public),
             allowed_origins: Arc::new(config.allowed_origins.clone()),
             connections: Arc::new(Semaphore::new(config.max_connections)),
+            authenticator: auth.authenticator(),
+            auth,
         };
-        let router = router(state, &config.allowed_origins, map_dir);
+        let router = router(state, &config.allowed_origins, map_dir, config.metrics);
         let listener = TcpListener::bind(config.bind).await?;
         let addr = listener.local_addr()?;
         Ok(Self { addr, listener, router, sim_thread })
@@ -107,7 +163,8 @@ impl Server {
     /// Serve until `shutdown` resolves, then stop the simulation.
     pub async fn run(self, shutdown: impl std::future::Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
         tracing::info!(addr = %self.addr, "listening");
-        let result = axum::serve(self.listener, self.router).with_graceful_shutdown(shutdown).await;
+        let app = self.router.into_make_service_with_connect_info::<SocketAddr>();
+        let result = axum::serve(self.listener, app).with_graceful_shutdown(shutdown).await;
         // Joining the simulation thread blocks; do it off the async workers.
         let thread = self.sim_thread;
         let _ = tokio::task::spawn_blocking(move || thread.shutdown()).await;
@@ -115,14 +172,27 @@ impl Server {
     }
 }
 
-fn router(state: AppState, origins: &[String], map_dir: Option<(String, PathBuf)>) -> Router {
+fn router(state: AppState, origins: &[String], map_dir: Option<(String, PathBuf)>, metrics: bool) -> Router {
     let allowed: Vec<HeaderValue> = origins.iter().filter_map(|o| HeaderValue::from_str(o).ok()).collect();
-    let cors = CorsLayer::new().allow_origin(AllowOrigin::list(allowed)).allow_methods([Method::GET]);
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list(allowed))
+        .allow_methods([Method::GET, Method::POST])
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION])
+        .allow_credentials(true);
     let mut router = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/api/v1/config", get(public_config))
+        .route("/api/v1/auth/register", post(auth::register))
+        .route("/api/v1/auth/login", post(auth::login))
+        .route("/api/v1/auth/refresh", post(auth::refresh))
+        .route("/api/v1/auth/logout", post(auth::logout))
+        .route("/api/v1/auth/guest", post(auth::guest))
+        .route("/api/v1/auth/me", get(auth::me))
         .route("/ws", get(ws_upgrade));
+    if metrics {
+        router = router.route("/metrics", get(metrics_text));
+    }
     if let Some((name, dir)) = map_dir {
         // Only the active map's build directory is exposed (never `source/`
         // or anything above it). Chunk names are content-hashed.
@@ -136,6 +206,11 @@ async fn healthz() -> &'static str {
 }
 
 async fn readyz(State(s): State<AppState>) -> Response {
+    if let Some(store) = s.auth.store() {
+        if !store.ping().await {
+            return (StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
+    }
     if s.sim.is_ready() {
         (StatusCode::OK, "ready").into_response()
     } else {
@@ -147,9 +222,40 @@ async fn public_config(State(s): State<AppState>) -> Json<PublicConfig> {
     Json((*s.public).clone())
 }
 
+/// Simulation counters in Prometheus text format (development by default).
+async fn metrics_text(State(s): State<AppState>) -> Response {
+    let m = s.sim.metrics();
+    let load = |a: &std::sync::atomic::AtomicU64| a.load(Ordering::Relaxed);
+    let rows = [
+        ("hd_tick", "gauge", load(&m.tick)),
+        ("hd_players", "gauge", load(&m.players)),
+        ("hd_connections", "gauge", load(&m.connections)),
+        ("hd_last_snapshot_bytes", "gauge", load(&m.last_snapshot_bytes)),
+        ("hd_snapshot_bytes_total", "counter", load(&m.snapshot_bytes_total)),
+        ("hd_snapshot_entities_sent", "gauge", load(&m.snapshot_entities_sent)),
+        ("hd_tick_us_total", "counter", load(&m.tick_us_total)),
+        ("hd_tick_us_max", "gauge", load(&m.tick_us_max)),
+        ("hd_broadcast_us_total", "counter", load(&m.broadcast_us_total)),
+        ("hd_broadcasts_total", "counter", load(&m.broadcasts)),
+        ("hd_inputs_accepted_total", "counter", load(&m.inputs_accepted)),
+        ("hd_inputs_rejected_total", "counter", load(&m.inputs_rejected)),
+        ("hd_inputs_dropped_total", "counter", load(&m.inputs_dropped_queue_full)),
+        ("hd_slow_consumer_kicks_total", "counter", load(&m.slow_consumer_kicks)),
+        ("hd_ticks_dropped_total", "counter", load(&m.ticks_dropped)),
+        ("hd_collision_recoveries_total", "counter", load(&m.collision_recoveries)),
+        ("hd_sessions_replaced_total", "counter", load(&m.sessions_replaced)),
+        ("hd_auth_rejected_total", "counter", load(&m.auth_rejected)),
+    ];
+    let mut out = String::new();
+    for (name, kind, v) in rows {
+        out.push_str(&format!("# TYPE {name} {kind}\n{name} {v}\n"));
+    }
+    ([(header::CONTENT_TYPE, "text/plain; version=0.0.4")], out).into_response()
+}
+
 async fn ws_upgrade(State(s): State<AppState>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
-    // Browsers always send Origin; reject cross-site pages. Non-browser
-    // clients without Origin are allowed in guest development mode.
+    // Browsers always send Origin; reject cross-site pages. Clients without
+    // Origin (bots, tools) still need a valid ticket in their hello.
     if let Some(origin) = headers.get(header::ORIGIN) {
         let ok = origin.to_str().is_ok_and(|o| s.allowed_origins.iter().any(|a| a == o));
         if !ok {
@@ -165,11 +271,12 @@ async fn ws_upgrade(State(s): State<AppState>, headers: HeaderMap, ws: WebSocket
     };
     let sim = s.sim.clone();
     let limits = s.limits.clone();
+    let authenticator = s.authenticator.clone();
     ws.max_message_size(TRANSPORT_MAX_MESSAGE_BYTES).max_frame_size(TRANSPORT_MAX_MESSAGE_BYTES).on_upgrade(
         move |socket| async move {
             let metrics = sim.metrics().clone();
             metrics.connections.fetch_add(1, Ordering::Relaxed);
-            run_connection(socket, sim, limits).await;
+            run_connection(socket, sim, limits, authenticator).await;
             metrics.connections.fetch_sub(1, Ordering::Relaxed);
             drop(permit);
         },

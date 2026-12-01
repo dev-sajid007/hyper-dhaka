@@ -1,5 +1,22 @@
 # Development stack. Ports are published on loopback only.
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hyper
+      # Development-only credentials; production uses its own secret store.
+      POSTGRES_PASSWORD: hyper-dev-only
+      POSTGRES_DB: hyper_dhaka
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hyper -d hyper_dhaka"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   game-server:
     build:
       context: .
@@ -11,8 +28,16 @@ services:
       GAME_WORLD: ${GAME_WORLD:-mirpur10}
       GAME_ALLOWED_ORIGINS: ${GAME_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       RUST_LOG: ${RUST_LOG:-info}
+      DATABASE_URL: postgres://hyper:hyper-dev-only@postgres:5432/hyper_dhaka
+      # Unset: a random key per start (tickets do not survive restarts).
+      GAME_AUTH_SECRET: ${GAME_AUTH_SECRET:-}
+      GAME_ALLOW_GUESTS: ${GAME_ALLOW_GUESTS:-true}
+      GAME_INTEREST_RADIUS: ${GAME_INTEREST_RADIUS:-160}
     ports:
       - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   game-client:
     build:
@@ -25,3 +50,6 @@ services:
       - "127.0.0.1:5173:5173"
     depends_on:
       - game-server
+
+volumes:
+  pgdata:

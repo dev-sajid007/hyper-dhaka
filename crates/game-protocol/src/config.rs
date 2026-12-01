@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{MapRef, Prism, Vec3, VehicleSpawn, VehicleSpec};
+use crate::{AuthConfig, MapRef, Prism, Vec3, VehicleSpawn, VehicleSpec};
 
 /// Axis-aligned static box.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -88,5 +88,6 @@ pub struct PublicConfig {
     pub movement: MovementConfig,
     /// Handling specs for every vehicle model in the world.
     pub vehicles: Vec<VehicleSpec>,
+    pub auth: AuthConfig,
     pub world: WorldConfig,
 }

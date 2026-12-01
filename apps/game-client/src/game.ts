@@ -19,7 +19,8 @@ import { createEngine } from "./engine/createEngine";
 import { DynamicResolution } from "./engine/dynamicResolution";
 import { choosePreset, PRESETS, readStoredPreset, storePreset, type PresetName } from "./engine/graphics";
 import { ShadowManager } from "./engine/shadows";
-import { clientSettings, fetchPublicConfig } from "./network/config";
+import type { AuthClient } from "./network/auth";
+import type { ClientSettings } from "./network/config";
 import { GameConnection } from "./network/connection";
 import { Animator, MotionTracker, type AnimState } from "./player/animator";
 import { CollisionBlocker, OrbitCamera } from "./player/camera";
@@ -29,6 +30,7 @@ import { InterpolationBuffer, ServerClock } from "./player/interpolation";
 import { floorHeight, fromServer, wrapAngle, yawOfQuat, type CollisionPrism } from "./player/movement";
 import { Predictor } from "./player/prediction";
 import type { HudStore } from "./ui/hudStore";
+import { Nameplates } from "./ui/nameplates";
 import { fetchManifest, MapStreamer } from "./world/mapStream";
 import { CASTER_LAYERS, fetchAssetIndex, layerOf } from "./world/materials";
 import { createWorldScene } from "./world/scene";
@@ -44,6 +46,8 @@ const STREAM_INTERVAL_MS = 400;
 
 interface Remote {
   avatar: Humanoid;
+  name: string | null;
+  seated: boolean;
   buffer: InterpolationBuffer;
   animator: Animator;
   tracker: MotionTracker;
@@ -71,16 +75,17 @@ interface LocalAvatar {
   lastSpeed: number;
 }
 
-export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promise<() => void> {
-  const settings = clientSettings();
+export interface GameSession {
+  settings: ClientSettings;
+  config: PublicConfig;
+  auth: AuthClient;
+  /** Container for HTML nameplates (covers the canvas). */
+  nameplateLayer: HTMLElement;
+}
+
+export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, session: GameSession): Promise<() => void> {
+  const { settings, config, auth } = session;
   hud.set({ lagMs: settings.latency.lagMs });
-  let config: PublicConfig;
-  try {
-    config = await fetchPublicConfig(settings.apiBase);
-  } catch (err) {
-    hud.set({ connection: "error", detail: `cannot reach server at ${settings.apiBase}` });
-    throw err;
-  }
 
   const { engine, renderer } = await createEngine(canvas, settings.forceWebGL);
   hud.set({ renderer });
@@ -185,7 +190,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
   let seat: number | null = null;
   let vehiclePredictor: VehiclePredictor | null = null;
   let footDistance = orbit.distance;
-  const clock = new ServerClock();
+  let clock = new ServerClock();
+  const nameplates = new Nameplates(session.nameplateLayer);
   let welcome: Welcome | null = null;
   let predictor: Predictor | null = null;
   let local: LocalAvatar | null = null;
@@ -203,15 +209,37 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     {
       onState: (state, detail) => hud.set({ connection: state, detail: detail ?? null }),
       onWelcome: (w) => {
+        // A reconnect gets a fresh entity: rebuild everything from snapshots.
+        if (welcome) resetSession();
         welcome = w;
         stepDt = 1 / w.tickRate;
         interpDelayMs = (2 * 1000) / w.snapshotRate;
-        hud.set({ playerId: w.playerId });
+        hud.set({ playerId: w.playerId, playerName: w.name, guest: w.guest });
       },
       onMessage: (msg, at) => handleMessage(msg, at),
     },
+    (force) => auth.ticket(force),
     settings.latency,
   );
+
+  function resetSession(): void {
+    for (const r of remotes.values()) r.avatar.dispose();
+    remotes.clear();
+    for (const v of vehicles.values()) v.mesh.dispose();
+    vehicles.clear();
+    local?.avatar.dispose();
+    local = null;
+    predictor = null;
+    if (seat !== null) orbit.distance = footDistance;
+    seat = null;
+    vehiclePredictor = null;
+    lastTick = null;
+    clock = new ServerClock();
+    pings.clear();
+    nameplates.clear();
+    collision.players = [];
+    collision.vehicles = [];
+  }
 
   function handleMessage(msg: ServerMessage, at: number): void {
     switch (msg.type) {
@@ -341,6 +369,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     if (!r) {
       r = {
         avatar: new Humanoid(scene, shadows, `remote-${e.id}`, config.movement, paletteFor(e.id)),
+        name: null,
+        seated: false,
         buffer: new InterpolationBuffer(),
         animator: new Animator(),
         tracker: new MotionTracker(),
@@ -348,8 +378,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
       remotes.set(e.id, r);
     }
     r.buffer.push(serverMs, e);
+    r.name = e.name ?? null;
     // Passengers ride inside their vehicle: hide the walking figure.
-    r.avatar.root.setEnabled(e.seat == null);
+    r.seated = e.seat != null;
+    r.avatar.root.setEnabled(!r.seated);
   }
 
   function fixedStep(): void {
@@ -466,10 +498,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
       if (!s) continue;
       v.mesh.update(s.position.x, s.position.z, yawOfQuat(s.rotation), v.info.steer, v.info.speed, frameDt);
     }
+    nameplates.begin();
     if (serverNow !== null) {
-      for (const r of remotes.values()) {
+      for (const [id, r] of remotes) {
         const s = r.buffer.sample(serverNow - interpDelayMs);
         if (!s) continue;
+        if (r.name && !r.seated) nameplates.show(id, r.name, s.position, scene, camera);
         r.avatar.root.position.set(s.position.x, s.position.y, s.position.z);
         const facing = yawOfQuat(s.rotation);
         setFacing(r.avatar, facing);
@@ -478,6 +512,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
       }
     }
 
+    nameplates.end((id) => remotes.has(id));
     scene.render();
 
     if (now - hudAt > HUD_INTERVAL_MS) {
@@ -512,6 +547,13 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
   const onResize = () => engine.resize();
   window.addEventListener("resize", onResize);
   connection.connect();
+  hud.setActions({
+    reconnect: () => connection.connect(),
+    logout: () => {
+      connection.close();
+      void auth.logout().finally(() => window.location.reload());
+    },
+  });
 
   // Debug hook for manual and automated verification in the browser.
   (window as unknown as { __hyperDhaka?: unknown }).__hyperDhaka = {
@@ -565,6 +607,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     window.clearInterval(streamTimer);
     window.removeEventListener("resize", onResize);
     connection.close();
+    nameplates.clear();
     streamer?.dispose();
     shadows.dispose();
     controls.dispose();

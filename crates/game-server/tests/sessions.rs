@@ -1,150 +1,15 @@
 //! End-to-end tests against a real server on an ephemeral port.
 
-use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+mod common;
 
-use futures_util::{SinkExt, StreamExt};
+use std::time::Duration;
+
+use common::*;
+use futures_util::SinkExt;
 use game_protocol::*;
-use game_server::{Server, ServerConfig, WorldChoice};
-use tokio::net::TcpStream;
-use tokio::sync::oneshot;
+use game_server::WorldChoice;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-
-type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
-
-struct TestServer {
-    addr: SocketAddr,
-    stop: Option<oneshot::Sender<()>>,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl TestServer {
-    async fn start() -> Self {
-        Self::start_with(WorldChoice::TestYard).await
-    }
-
-    async fn start_with(world: WorldChoice) -> Self {
-        let config = ServerConfig {
-            bind: "127.0.0.1:0".parse().unwrap(),
-            world,
-            assets_dir: std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"),
-            ..ServerConfig::default()
-        };
-        let server = Server::bind(config).await.expect("bind");
-        let addr = server.addr;
-        let (stop, rx) = oneshot::channel::<()>();
-        let task = tokio::spawn(async move {
-            server
-                .run(async {
-                    let _ = rx.await;
-                })
-                .await
-                .unwrap();
-        });
-        let s = Self { addr, stop: Some(stop), task };
-        s.wait_ready().await;
-        s
-    }
-
-    async fn wait_ready(&self) {
-        let t0 = Instant::now();
-        loop {
-            if let Ok(r) = reqwest::get(format!("http://{}/readyz", self.addr)).await {
-                if r.status() == 200 {
-                    return;
-                }
-            }
-            assert!(t0.elapsed() < Duration::from_secs(5), "server never became ready");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
-
-    fn ws_url(&self) -> String {
-        format!("ws://{}/ws", self.addr)
-    }
-
-    async fn stop(mut self) {
-        let _ = self.stop.take().unwrap().send(());
-        tokio::time::timeout(Duration::from_secs(5), self.task).await.expect("shutdown timed out").unwrap();
-    }
-}
-
-async fn connect(url: &str) -> Ws {
-    tokio_tungstenite::connect_async(url).await.expect("connect").0
-}
-
-async fn send(ws: &mut Ws, msg: &ClientMessage) {
-    ws.send(Message::Binary(encode_client(msg).unwrap().into())).await.unwrap();
-}
-
-/// Next server message, skipping nothing. Panics on timeout.
-async fn recv(ws: &mut Ws) -> Option<ServerMessage> {
-    loop {
-        let m = tokio::time::timeout(Duration::from_secs(3), ws.next()).await.expect("recv timed out");
-        match m {
-            None | Some(Err(_)) => return None,
-            Some(Ok(Message::Binary(b))) => return Some(decode_server(&b).expect("decode server msg")),
-            Some(Ok(Message::Close(_))) => return None,
-            Some(Ok(_)) => continue,
-        }
-    }
-}
-
-async fn handshake(url: &str) -> (Ws, Welcome) {
-    let mut ws = connect(url).await;
-    send(&mut ws, &ClientMessage::Hello(Hello { version: PROTOCOL_VERSION, session_ticket: None })).await;
-    match recv(&mut ws).await {
-        Some(ServerMessage::Welcome(w)) => (ws, w),
-        other => panic!("expected welcome, got {other:?}"),
-    }
-}
-
-async fn next_snapshot(ws: &mut Ws) -> Snapshot {
-    loop {
-        match recv(ws).await {
-            Some(ServerMessage::Snapshot(s)) => return s,
-            Some(_) => continue,
-            None => panic!("connection closed while waiting for snapshot"),
-        }
-    }
-}
-
-async fn snapshot_until(ws: &mut Ws, mut pred: impl FnMut(&Snapshot) -> bool) -> Snapshot {
-    let t0 = Instant::now();
-    loop {
-        let s = next_snapshot(ws).await;
-        if pred(&s) {
-            return s;
-        }
-        assert!(t0.elapsed() < Duration::from_secs(5), "condition not met; last snapshot {s:?}");
-    }
-}
-
-async fn expect_error(ws: &mut Ws, code: ErrorCode) {
-    loop {
-        match recv(ws).await {
-            Some(ServerMessage::Error(e)) => {
-                assert_eq!(e.code, code, "unexpected error {e:?}");
-                return;
-            }
-            Some(_) => continue,
-            None => panic!("closed without {code:?} error"),
-        }
-    }
-}
-
-async fn expect_closed(ws: &mut Ws) {
-    let t0 = Instant::now();
-    while recv(ws).await.is_some() {
-        assert!(t0.elapsed() < Duration::from_secs(3), "connection was not closed");
-    }
-}
-
-fn input(seq: u32, move_z: f32) -> ClientMessage {
-    ClientMessage::Input(Input { seq, move_x: 0.0, move_z, yaw: 0.0, jump: false, sprint: false, interact: false })
-}
 
 #[tokio::test]
 async fn health_ready_and_config() {

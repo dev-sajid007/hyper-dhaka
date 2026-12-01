@@ -15,7 +15,7 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 describe("server fixtures decode into generated types", () => {
   it("welcome", () => {
     const m = decode(read("server_welcome")) as ServerMessage;
-    expect(m).toEqual({ type: "welcome", version: PROTOCOL_VERSION, playerId: 3, entityId: 5, tickRate: 30, snapshotRate: 20 });
+    expect(m).toEqual({ type: "welcome", version: PROTOCOL_VERSION, playerId: 3, entityId: 5, tickRate: 30, snapshotRate: 20, name: "rahim", guest: false });
   });
 
   it("snapshot", () => {
@@ -30,14 +30,16 @@ describe("server fixtures decode into generated types", () => {
     expect(e.rotation.w).toBeCloseTo(1);
     expect(e.velocity.z).toBeCloseTo(4);
     expect(e.vehicle).toBeNull();
+    expect(e.name).toBe("rahim");
     const v = m.entities[1]!;
     expect(v.kind).toBe("vehicle");
     expect(v.vehicle).toMatchObject({ model: "cng", driver: 5 });
     expect(v.vehicle!.speed).toBeCloseTo(3);
+    expect(v.name).toBeNull();
   });
 
   it("error and pong", () => {
-    expect(decode(read("server_error"))).toEqual({ type: "error", code: "unsupported_version", message: "expected 3" });
+    expect(decode(read("server_error"))).toEqual({ type: "error", code: "unsupported_version", message: "expected 5" });
     expect(decode(read("server_pong"))).toEqual({ type: "pong", nonce: 7 });
   });
 });
@@ -53,11 +55,11 @@ describe("client encoding", () => {
     sprint: false,
     interact: true,
   };
-  const hello: ClientMessage = { type: "hello", version: PROTOCOL_VERSION };
+  const hello: ClientMessage = { type: "hello", version: PROTOCOL_VERSION, sessionTicket: "hd1.payload.sig" };
 
   it("Rust client fixtures decode to the same values", () => {
     expect(decode(read("client_input"))).toEqual(input);
-    expect(decode(read("client_hello"))).toEqual({ ...hello, sessionTicket: null });
+    expect(decode(read("client_hello"))).toEqual(hello);
   });
 
   it("matches the js_* fixtures consumed by the Rust suite", () => {

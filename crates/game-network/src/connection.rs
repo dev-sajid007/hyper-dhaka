@@ -1,9 +1,10 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
-use game_core::{Frame, SimClient};
+use game_core::{Frame, Identity, KickReason, SimClient};
 use game_protocol::{
     decode_client, encode_server, ClientMessage, DecodeError, ErrorCode, ErrorMessage, PlayerId, Pong, ServerMessage,
     Welcome, MAX_CLIENT_MESSAGE_BYTES, PROTOCOL_VERSION,
@@ -38,6 +39,11 @@ impl Default for NetLimits {
         }
     }
 }
+
+/// Resolves the `hello` session ticket to an identity, or a rejection
+/// message (sent with `ErrorCode::Unauthorized`). Must be cheap: it runs on
+/// the connection task.
+pub type Authenticator = Arc<dyn Fn(Option<&str>) -> Result<Identity, String> + Send + Sync>;
 
 type Sink = SplitSink<WebSocket, Message>;
 type Stream = SplitStream<WebSocket>;
@@ -99,7 +105,7 @@ async fn read_message(stream: &mut Stream, limits: &NetLimits) -> Incoming {
 }
 
 /// Drive one WebSocket connection: handshake, join, input loop, cleanup.
-pub async fn run_connection(socket: WebSocket, sim: SimClient, limits: NetLimits) {
+pub async fn run_connection(socket: WebSocket, sim: SimClient, limits: NetLimits, auth: Authenticator) {
     let (mut sink, mut stream) = socket.split();
 
     // Handshake.
@@ -124,11 +130,19 @@ pub async fn run_connection(socket: WebSocket, sim: SimClient, limits: NetLimits
         send_error_and_close(&mut sink, ErrorCode::UnsupportedVersion, &msg).await;
         return;
     }
-    // Guest mode: session tickets are accepted but not yet meaningful (M07).
+    let identity = match auth(hello.session_ticket.as_deref()) {
+        Ok(identity) => identity,
+        Err(msg) => {
+            sim.metrics().auth_rejected.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            send_error_and_close(&mut sink, ErrorCode::Unauthorized, &msg).await;
+            return;
+        }
+    };
+    let (name, guest) = (identity.name.clone(), identity.guest);
 
     let (out_tx, mut out_rx) = mpsc::channel::<Frame>(limits.outbox_capacity);
     let (kick_tx, mut kick_rx) = oneshot::channel();
-    let Ok(spawned) = sim.join(out_tx.clone(), kick_tx).await else {
+    let Ok(spawned) = sim.join(identity, out_tx.clone(), kick_tx).await else {
         send_error_and_close(&mut sink, ErrorCode::ServerUnavailable, "simulation unavailable").await;
         return;
     };
@@ -139,6 +153,8 @@ pub async fn run_connection(socket: WebSocket, sim: SimClient, limits: NetLimits
         entity_id: spawned.entity,
         tick_rate: u16::try_from(sim.tick_hz()).unwrap_or(u16::MAX),
         snapshot_rate: u16::try_from(sim.snapshot_hz()).unwrap_or(u16::MAX),
+        name,
+        guest,
     });
     let welcome_sent = match encode_server(&welcome) {
         Ok(bytes) => sink.send(Message::Binary(bytes.into())).await.is_ok(),
@@ -181,7 +197,7 @@ async fn read_loop(
     player: PlayerId,
     limits: &NetLimits,
     out_tx: &mpsc::Sender<Frame>,
-    kick_rx: &mut oneshot::Receiver<()>,
+    kick_rx: &mut oneshot::Receiver<KickReason>,
 ) -> Option<(ErrorCode, String)> {
     let metrics = sim.metrics().clone();
     let mut gate = InputGate::new(limits.max_input_rate, Instant::now());
@@ -193,7 +209,12 @@ async fn read_loop(
         let incoming = tokio::select! {
             kicked = &mut *kick_rx => {
                 return match kicked {
-                    Ok(()) => Some((ErrorCode::SlowConsumer, "connection too slow for snapshots".into())),
+                    Ok(KickReason::SlowConsumer) => {
+                        Some((ErrorCode::SlowConsumer, "connection too slow for snapshots".into()))
+                    }
+                    Ok(KickReason::SessionReplaced) => {
+                        Some((ErrorCode::SessionReplaced, "signed in from another session".into()))
+                    }
                     // Simulation dropped us (shutdown or removal).
                     Err(_) => None,
                 };

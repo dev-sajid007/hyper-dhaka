@@ -7,4 +7,8 @@ export type Welcome = { version: number, playerId: number,
 /**
  * Entity controlled by this player.
  */
-entityId: number, tickRate: number, snapshotRate: number, };
+entityId: number, tickRate: number, snapshotRate: number, 
+/**
+ * Display name of this session's player.
+ */
+name: string, guest: boolean, };

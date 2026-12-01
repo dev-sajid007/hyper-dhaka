@@ -78,6 +78,10 @@ pub struct EntityState {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub seat: Option<EntityId>,
+    /// Display name, present on players.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub name: Option<String>,
 }
 
 /// C→S, first message on a connection.
@@ -102,6 +106,9 @@ pub struct Welcome {
     pub entity_id: EntityId,
     pub tick_rate: u16,
     pub snapshot_rate: u16,
+    /// Display name of this session's player.
+    pub name: String,
+    pub guest: bool,
 }
 
 /// C→S, one input sample covering one fixed simulation step.
@@ -151,6 +158,10 @@ pub enum ErrorCode {
     HandshakeTimeout,
     SlowConsumer,
     ServerUnavailable,
+    /// Missing, invalid or expired session ticket.
+    Unauthorized,
+    /// The same account connected again elsewhere.
+    SessionReplaced,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

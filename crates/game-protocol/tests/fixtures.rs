@@ -41,7 +41,10 @@ fn check_fixture(name: &str, bytes: &[u8]) {
 
 fn client_cases() -> Vec<(&'static str, ClientMessage)> {
     vec![
-        ("client_hello", ClientMessage::Hello(Hello { version: PROTOCOL_VERSION, session_ticket: None })),
+        (
+            "client_hello",
+            ClientMessage::Hello(Hello { version: PROTOCOL_VERSION, session_ticket: Some("hd1.payload.sig".into()) }),
+        ),
         (
             "client_input",
             ClientMessage::Input(Input {
@@ -68,6 +71,8 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
                 entity_id: 5,
                 tick_rate: 30,
                 snapshot_rate: 20,
+                name: "rahim".into(),
+                guest: false,
             }),
         ),
         (
@@ -84,6 +89,7 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
                         velocity: Vec3::new(0.0, -0.5, 4.0),
                         vehicle: None,
                         seat: None,
+                        name: Some("rahim".into()),
                     },
                     EntityState {
                         id: 6,
@@ -98,6 +104,7 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
                             speed: 3.0,
                         }),
                         seat: None,
+                        name: None,
                     },
                 ],
                 removed: vec![9],
@@ -105,7 +112,7 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
         ),
         (
             "server_error",
-            ServerMessage::Error(ErrorMessage { code: ErrorCode::UnsupportedVersion, message: "expected 3".into() }),
+            ServerMessage::Error(ErrorMessage { code: ErrorCode::UnsupportedVersion, message: "expected 5".into() }),
         ),
         ("server_pong", ServerMessage::Pong(Pong { nonce: 7 })),
     ]
@@ -153,7 +160,10 @@ fn decodes_typescript_encoded_input() {
         })
     );
     let hello = decode_client(&read_fixture("js_client_hello")).expect("decode JS hello");
-    assert_eq!(hello, ClientMessage::Hello(Hello { version: PROTOCOL_VERSION, session_ticket: None }));
+    assert_eq!(
+        hello,
+        ClientMessage::Hello(Hello { version: PROTOCOL_VERSION, session_ticket: Some("hd1.payload.sig".into()) })
+    );
 }
 
 #[test]
