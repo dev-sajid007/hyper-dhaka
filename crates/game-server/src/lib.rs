@@ -155,6 +155,37 @@ impl Server {
             });
             tx
         });
+        // The catalogue: in the public config, and in the database for the
+        // inventory foreign keys.
+        let catalog = game_economy::catalog();
+        if let Some(store) = auth.store() {
+            let rows: Vec<(String, String, String, u32)> = catalog
+                .iter()
+                .map(|i| {
+                    let kind = match i.kind {
+                        game_protocol::ItemKind::Food => "food",
+                        game_protocol::ItemKind::Shirt => "shirt",
+                        game_protocol::ItemKind::Trousers => "trousers",
+                        game_protocol::ItemKind::Vehicle => "vehicle",
+                    };
+                    (i.id.clone(), i.name.clone(), kind.to_string(), i.price)
+                })
+                .collect();
+            store.sync_items(&rows).await?;
+        }
+        // Economy changes of signed-in players, applied in order and
+        // idempotently (ledger keys) off the simulation thread.
+        let economy_sink = auth.store().cloned().map(|store| {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<game_core::EconomyWrite>();
+            tokio::spawn(async move {
+                while let Some(w) = rx.recv().await {
+                    if let Err(e) = write_economy(&store, w).await {
+                        tracing::error!("economy write failed: {e}");
+                    }
+                }
+            });
+            tx
+        });
         let sim_config = SimConfig {
             tick_hz: config.tick_hz,
             snapshot_hz: config.snapshot_hz,
@@ -162,6 +193,7 @@ impl Server {
             traffic,
             traffic_vehicles: config.traffic_vehicles,
             mission_sink,
+            economy_sink,
             walk,
             npcs: config.npcs,
             clock: game_protocol::GameClock {
@@ -186,6 +218,7 @@ impl Server {
             vehicles: game_vehicle::all_specs(),
             auth: AuthConfig { accounts: auth.accounts(), guests: auth.guests() },
             clock,
+            catalog,
             world,
         };
         let state = AppState {
@@ -242,6 +275,52 @@ fn router(state: AppState, origins: &[String], map_dir: Option<(String, PathBuf)
         router = router.nest_service(&format!("/maps/{name}"), ServeDir::new(dir));
     }
     router.layer(cors).layer(TraceLayer::new_for_http()).with_state(state)
+}
+
+/// Apply one economy change to the database.
+async fn write_economy(store: &Store, w: game_core::EconomyWrite) -> Result<(), game_storage::StoreError> {
+    use game_economy::Op;
+    use game_storage::{Applied, LedgerOp};
+    let (character, op) = match w {
+        game_core::EconomyWrite::Checkpoint { character, pos, facing, stamina } => {
+            let Ok(id) = character.parse() else { return Ok(()) };
+            return store.checkpoint(id, [pos.x, pos.y, pos.z], facing, stamina).await;
+        }
+        game_core::EconomyWrite::Op { character, op } => (character, op),
+    };
+    let Ok(id) = character.parse::<uuid::Uuid>() else { return Ok(()) };
+    let ledger =
+        |key: String, delta: i64, reason: String| LedgerOp { key, delta, reason, add_item: None, vehicle: None };
+    let as_i64 = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+    let op = match op {
+        Op::Purchase { key, item, qty, cost } => LedgerOp {
+            add_item: Some((item.clone(), qty)),
+            ..ledger(key, -as_i64(cost), format!("bought {qty} × {item}"))
+        },
+        Op::VehicleBought { key, vehicle, model, colour, cost } => {
+            let Ok(vid) = uuid::Uuid::parse_str(&vehicle) else { return Ok(()) };
+            let m = match model {
+                game_protocol::VehicleModel::Car => "car",
+                game_protocol::VehicleModel::Cng => "cng",
+                game_protocol::VehicleModel::Bus => "bus",
+            };
+            LedgerOp { vehicle: Some((vid, m.into(), colour)), ..ledger(key, -as_i64(cost), format!("bought a {m}")) }
+        }
+        Op::Credit { key, amount, reason } => ledger(key, as_i64(amount), reason),
+        Op::Debit { key, amount, reason } => ledger(key, -as_i64(amount), reason),
+        Op::Consume { item, .. } => {
+            store.consume_item(id, &item).await?;
+            return Ok(());
+        }
+        Op::Equip { outfit } => {
+            return store.set_outfit(id, outfit.shirt.as_deref(), outfit.trousers.as_deref()).await;
+        }
+    };
+    match store.apply_ledger(id, &op).await? {
+        Applied::Done { .. } | Applied::Duplicate => {}
+        Applied::Insufficient => tracing::error!(character = %id, key = %op.key, "ledger refused an overdraft"),
+    }
+    Ok(())
 }
 
 async fn healthz() -> &'static str {

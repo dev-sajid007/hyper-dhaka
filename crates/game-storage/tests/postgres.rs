@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use game_storage::{Refresh, Store, StoreError};
+use game_storage::{Applied, LedgerOp, Refresh, Store, StoreError};
 
 async fn store() -> Option<Store> {
     let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
@@ -118,4 +118,74 @@ async fn expiry_logout_and_revoke_all() {
     s.revoke_all(u.id).await.unwrap();
     assert_eq!(s.rotate_refresh(&c, &h(8), DAY).await.unwrap(), Refresh::Reused);
     s.purge_expired().await.unwrap();
+}
+
+fn items() -> Vec<(String, String, String, u32)> {
+    vec![("cha".into(), "Cha".into(), "food".into(), 15), ("shirt-sky".into(), "Sky shirt".into(), "shirt".into(), 350)]
+}
+
+#[tokio::test]
+async fn characters_start_with_the_grant_plus_earlier_mission_pay() {
+    let Some(s) = store().await else { return };
+    let u = s.create_user(&unique("nadim"), "h").await.unwrap();
+    s.record_mission(&unique("m"), u.id, "delivery", "completed", 80, 1).await.unwrap();
+    s.record_mission(&unique("m"), u.id, "delivery", "failed", 0, 1).await.unwrap();
+    let c = s.load_or_create_character(u.id, 500).await.unwrap();
+    assert_eq!(c.balance, 580);
+    assert!(c.inventory.is_empty() && c.vehicles.is_empty() && c.state.is_none());
+    // Loading again returns the same character, no second grant.
+    let again = s.load_or_create_character(u.id, 500).await.unwrap();
+    assert_eq!((again.id, again.balance), (c.id, 580));
+    assert!(s.ledger_consistent(c.id).await.unwrap());
+}
+
+#[tokio::test]
+async fn purchases_are_atomic_idempotent_and_never_overdraw() {
+    let Some(s) = store().await else { return };
+    s.sync_items(&items()).await.unwrap();
+    let u = s.create_user(&unique("rina"), "h").await.unwrap();
+    let c = s.load_or_create_character(u.id, 500).await.unwrap();
+    let buy = |key: &str, delta: i64, item: (&str, u32)| LedgerOp {
+        key: key.into(),
+        delta,
+        reason: "buy".into(),
+        add_item: Some((item.0.into(), item.1)),
+        vehicle: None,
+    };
+    let k1 = unique("k");
+    assert_eq!(s.apply_ledger(c.id, &buy(&k1, -45, ("cha", 3))).await.unwrap(), Applied::Done { balance: 455 });
+    assert_eq!(s.apply_ledger(c.id, &buy(&k1, -45, ("cha", 3))).await.unwrap(), Applied::Duplicate);
+    assert_eq!(s.apply_ledger(c.id, &buy(&unique("k"), -1000, ("shirt-sky", 1))).await.unwrap(), Applied::Insufficient);
+    s.apply_ledger(c.id, &buy(&unique("k"), -15, ("cha", 1))).await.unwrap();
+    let row = s.character(c.id).await.unwrap();
+    assert_eq!(row.balance, 440);
+    assert_eq!(row.inventory, vec![("cha".to_string(), 4)]);
+    // Unknown items are refused by the foreign key, and nothing is applied.
+    assert!(s.apply_ledger(c.id, &buy(&unique("k"), -1, ("gold-bar", 1))).await.is_err());
+    assert_eq!(s.character(c.id).await.unwrap().balance, 440);
+    // Credits, consumption, outfit, checkpoint, vehicles.
+    let credit = LedgerOp { key: unique("k"), delta: 120, reason: "mission".into(), add_item: None, vehicle: None };
+    s.apply_ledger(c.id, &credit).await.unwrap();
+    for _ in 0..4 {
+        assert!(s.consume_item(c.id, "cha").await.unwrap());
+    }
+    assert!(!s.consume_item(c.id, "cha").await.unwrap(), "none left");
+    s.set_outfit(c.id, Some("shirt-sky"), None).await.unwrap();
+    s.checkpoint(c.id, [1.5, 0.0, -2.0], 0.5, 77.0).await.unwrap();
+    s.checkpoint(c.id, [3.0, 0.0, -4.0], 1.0, 66.0).await.unwrap();
+    let v = uuid::Uuid::new_v4();
+    let car = LedgerOp {
+        key: unique("k"),
+        delta: -500,
+        reason: "vehicle".into(),
+        add_item: None,
+        vehicle: Some((v, "cng".into(), 3)),
+    };
+    assert_eq!(s.apply_ledger(c.id, &car).await.unwrap(), Applied::Done { balance: 60 });
+    let row = s.character(c.id).await.unwrap();
+    assert!(row.inventory.is_empty());
+    assert_eq!(row.shirt.as_deref(), Some("shirt-sky"));
+    assert_eq!(row.state, Some(([3.0, 0.0, -4.0], 1.0, 66.0)));
+    assert_eq!(row.vehicles, vec![(v, "cng".to_string(), 3)]);
+    assert!(s.ledger_consistent(c.id).await.unwrap(), "ledger sums to the balance");
 }

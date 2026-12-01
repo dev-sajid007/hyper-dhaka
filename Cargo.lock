@@ -795,6 +795,7 @@ name = "game-core"
 version = "0.1.0"
 dependencies = [
  "bevy_ecs",
+ "game-economy",
  "game-mission",
  "game-npc",
  "game-physics",
@@ -807,6 +808,15 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "game-economy"
+version = "0.1.0"
+dependencies = [
+ "game-protocol",
+ "rand 0.8.8",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -901,6 +911,7 @@ dependencies = [
  "futures-util",
  "game-auth",
  "game-core",
+ "game-economy",
  "game-mission",
  "game-network",
  "game-player",

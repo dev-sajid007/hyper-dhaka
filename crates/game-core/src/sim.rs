@@ -1,7 +1,10 @@
+mod economy;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
+pub use economy::{EconomyWrite, Profile, Purse};
 use game_mission::{Event as MissionEvent, MissionRecord, Missions, PlayerCtx};
 use game_npc::{Crowd, CrowdParams, VehicleSeen, WalkNet};
 use game_physics::PhysicsWorld;
@@ -42,7 +45,7 @@ pub struct PlayerTag {
 }
 
 /// Who a player is: an account or a guest session.
-#[derive(Component, Debug, Clone, PartialEq, Eq)]
+#[derive(Component, Debug, Clone, PartialEq)]
 pub struct Identity {
     /// Stable unique key: the account id, or `guest:<uuid>`.
     pub key: String,
@@ -51,6 +54,8 @@ pub struct Identity {
     /// Stored mission totals (accounts): completed count and taka earned.
     pub missions_completed: u32,
     pub missions_earned: u64,
+    /// Money, belongings, look and resume point.
+    pub profile: Profile,
 }
 
 impl Identity {
@@ -61,6 +66,7 @@ impl Identity {
             guest: true,
             missions_completed: 0,
             missions_earned: 0,
+            profile: Profile::guest(),
         }
     }
 }
@@ -88,11 +94,28 @@ pub struct Vehicle {
     pub indicator: i8,
     /// For a hijacked (formerly AI) car: seconds left alone, for clean-up.
     pub abandoned: Option<f32>,
+    /// Owned by this player (identity key): only they can drive it.
+    pub owner: Option<String>,
+    /// Owned-vehicle id (database).
+    pub owned_id: Option<String>,
+    pub colour: Option<u8>,
 }
 
 impl Vehicle {
     fn new(spec: VehicleSpec, kin: VehicleKinematics) -> Self {
-        Self { spec, kin, last_safe: kin, driver: None, ai: None, brake: false, indicator: 0, abandoned: None }
+        Self {
+            spec,
+            kin,
+            last_safe: kin,
+            driver: None,
+            ai: None,
+            brake: false,
+            indicator: 0,
+            abandoned: None,
+            owner: None,
+            owned_id: None,
+            colour: None,
+        }
     }
 }
 
@@ -110,6 +133,10 @@ pub struct Npc {
 /// Players who pressed talk (F) this tick.
 #[derive(Resource, Default)]
 struct Talked(Vec<EntityId>);
+
+/// Players who tried to get into someone else's vehicle this tick.
+#[derive(Resource, Default)]
+struct Locked(Vec<EntityId>);
 
 /// AI cars taken over by a player this tick (traffic keys).
 #[derive(Resource, Default)]
@@ -159,6 +186,8 @@ type PlayerQuery<'w, 's> = Query<
         &'static mut InputQueue,
         &'static mut LastSafe,
         &'static mut Seat,
+        &'static mut Purse,
+        &'static Identity,
     ),
     Without<Vehicle>,
 >;
@@ -206,6 +235,7 @@ fn simulate(
     mut diagnostics: ResMut<Diagnostics>,
     mut hijacked: ResMut<Hijacked>,
     mut talked: ResMut<Talked>,
+    mut locked: ResMut<Locked>,
     mut players: PlayerQuery,
     mut vehicles: Query<(Entity, &NetId, &mut Vehicle)>,
 ) {
@@ -217,7 +247,9 @@ fn simulate(
     let mut order: Vec<(EntityId, Entity)> = players.iter().map(|(e, id, ..)| (id.0, e)).collect();
     order.sort_unstable_by_key(|(id, _)| *id);
     for (id, e) in order {
-        let Ok((_, _, tag, mut kin, mut queue, mut safe, mut seat)) = players.get_mut(e) else { continue };
+        let Ok((_, _, tag, mut kin, mut queue, mut safe, mut seat, mut purse, who)) = players.get_mut(e) else {
+            continue;
+        };
         let steps = if queue.pending.len() > CATCH_UP_BACKLOG { 2 } else { 1 };
         for _ in 0..steps {
             let (input, fresh) = match queue.pending.pop_front() {
@@ -248,6 +280,11 @@ fn simulate(
                             let d = (v.kin.position.x - me.x).hypot(v.kin.position.z - me.z);
                             // Moving AI traffic cannot be boarded; stopped traffic can.
                             let boardable = v.ai.is_none() || v.kin.speed.abs() <= EXIT_MAX_SPEED;
+                            let mine = v.owner.as_ref().is_none_or(|o| *o == who.key);
+                            if !mine && v.driver.is_none() && d <= ENTER_RADIUS {
+                                locked.0.push(id);
+                                continue;
+                            }
                             if v.driver.is_none() && boardable && d <= ENTER_RADIUS && best.is_none_or(|(bd, _)| d < bd)
                             {
                                 best = Some((d, vid.0));
@@ -311,6 +348,10 @@ fn simulate(
                 continue;
             }
 
+            // Sprinting costs stamina; without it the sprint key does nothing.
+            let moving = input.move_x != 0.0 || input.move_z != 0.0;
+            let can_sprint = purse.0.tick_stamina(dt, input.sprint && moving);
+            let input = if input.sprint && !can_sprint { Input { sprint: false, ..input } } else { input };
             let before = kin.0;
             step_player_body(&physics.0, Some(id), &movement.0, &mut kin.0, &input, dt);
             match check_step(&physics.0, &movement.0, &before, &kin.0, dt) {
@@ -370,6 +411,9 @@ pub struct Simulation {
     /// Messages for individual players (mission state, dialogue, notices).
     player_msgs: Vec<(PlayerId, ServerMessage)>,
     mission_records: Vec<(MissionRecord, bool)>,
+    shops: Option<economy::Shops>,
+    economy_writes: Vec<EconomyWrite>,
+    econ_rng: rand::rngs::StdRng,
 }
 
 struct CrowdSim {
@@ -395,6 +439,7 @@ impl Simulation {
         world.insert_resource(Diagnostics::default());
         world.insert_resource(Hijacked::default());
         world.insert_resource(Talked::default());
+        world.insert_resource(Locked::default());
         let mut schedule = Schedule::default();
         schedule.add_systems(simulate);
         let mut sim = Self {
@@ -415,6 +460,11 @@ impl Simulation {
             mission_npcs: HashMap::new(),
             player_msgs: Vec::new(),
             mission_records: Vec::new(),
+            shops: None,
+            economy_writes: Vec::new(),
+            // Ledger idempotency keys and vehicle ids must never repeat, even
+            // across restarts: seed from the OS, not a constant.
+            econ_rng: rand::SeedableRng::from_entropy(),
         };
         for v in &world_cfg.vehicles {
             sim.spawn_vehicle(game_vehicle::spec(v.model), v.position, v.yaw);
@@ -624,6 +674,8 @@ impl Simulation {
     pub fn enable_missions(&mut self, walk: &WalkGraph, seed: u64) {
         let missions = Missions::new(walk, &self.spawns, seed);
         let givers: Vec<_> = missions.givers.clone();
+        let mut rng: rand::rngs::StdRng = rand::SeedableRng::seed_from_u64(seed ^ 0x5348_4f50);
+        let avoid: Vec<[f32; 2]> = givers.iter().map(|g| g.pos).collect();
         self.missions = Some(missions);
         for (i, g) in givers.iter().enumerate() {
             let info = NpcInfo { look: g.look, activity: game_protocol::NpcActivity::Idle, giver: true };
@@ -631,6 +683,7 @@ impl Simulation {
                 self.mission_npcs.insert(format!("giver-{i}"), (id, e, None));
             }
         }
+        self.enable_shops(walk, &avoid, &mut rng);
         // Players already connected join the mission system.
         let joined: Vec<(PlayerId, Entity)> = self.players.iter().map(|(p, e)| (*p, *e)).collect();
         for (p, e) in joined {
@@ -684,11 +737,13 @@ impl Simulation {
             let v = self.world.get::<Vehicle>(ve)?;
             Some((vid, v.kin.speed.abs()))
         });
-        Some(PlayerCtx { pos: [k.position.x, k.position.z], driving, talk_pressed: talk, t_ms: self.now_ms() })
+        let funds = self.world.get::<Purse>(e).map_or(0, |p| p.0.balance);
+        Some(PlayerCtx { pos: [k.position.x, k.position.z], driving, talk_pressed: talk, t_ms: self.now_ms(), funds })
     }
 
     fn step_missions(&mut self) {
         let talked = std::mem::take(&mut self.world.resource_mut::<Talked>().0);
+        let locked = std::mem::take(&mut self.world.resource_mut::<Locked>().0);
         // Passengers who got out disappear after a few seconds.
         let tick = self.tick;
         let expired: Vec<String> =
@@ -708,6 +763,23 @@ impl Simulation {
             let Some(ctx) = self.player_ctx(e, talk) else { continue };
             let m = self.missions.as_mut().unwrap();
             let mut events = m.update(&key, ctx);
+            // A talk press nothing mission-related used opens a nearby shop.
+            let used = events.iter().any(|ev| {
+                matches!(
+                    ev,
+                    MissionEvent::Dialogue(_)
+                        | MissionEvent::State(_)
+                        | MissionEvent::Info(_)
+                        | MissionEvent::Notice(_)
+                )
+            });
+            if talk && !used && ctx.driving.is_none() {
+                self.open_shop(p, ctx.pos);
+            }
+            if net.is_some_and(|n| locked.contains(&n)) {
+                self.toast(p, "That vehicle belongs to someone else.", game_protocol::ToastTone::Bad);
+            }
+            let m = self.missions.as_mut().unwrap();
             if heartbeat && !events.iter().any(|ev| matches!(ev, MissionEvent::State(_))) {
                 if let Some(st) = m.state(&key) {
                     events.push(MissionEvent::State(st));
@@ -724,7 +796,15 @@ impl Simulation {
                 MissionEvent::State(s) => self.player_msgs.push((player, ServerMessage::Missions(s))),
                 MissionEvent::Dialogue(d) => self.player_msgs.push((player, ServerMessage::Dialogue(d))),
                 MissionEvent::Notice(n) => self.player_msgs.push((player, ServerMessage::MissionNotice(n))),
-                MissionEvent::Record(r) => self.mission_records.push((r, account)),
+                MissionEvent::Record(r) => {
+                    if r.outcome == game_protocol::MissionOutcome::Completed && r.paid > 0 {
+                        let reason = format!("Mission pay: {:?}", r.kind);
+                        self.mission_money(player, true, u64::from(r.paid), format!("mission:{}", r.id), &reason);
+                    }
+                    self.mission_records.push((r, account));
+                }
+                MissionEvent::Spend { amount, key, reason } => self.mission_money(player, false, amount, key, &reason),
+                MissionEvent::Info(text) => self.toast(player, text, game_protocol::ToastTone::Info),
                 MissionEvent::PassengerWaiting { id, pos, look } => {
                     let info = NpcInfo { look, activity: game_protocol::NpcActivity::Idle, giver: false };
                     if let Some((nid, e)) = self.spawn_static_npc(info, pos, 0.0, Some("Passenger".into())) {
@@ -1027,12 +1107,21 @@ impl Simulation {
     }
 
     pub fn spawn_identified(&mut self, identity: Identity) -> Spawned {
-        let spawn = self.pick_spawn();
+        // Resume where the character left off, if that spot is free.
+        let resume = identity.profile.resume.filter(|(p, _)| {
+            let physics = &self.world.resource::<Physics>().0;
+            p.is_finite() && !physics.blocked(*p, None) && p.y > -1.0
+        });
+        let spawn = resume.map_or_else(|| self.pick_spawn(), |(p, _)| p);
+        let purse = Purse(identity.profile.wallet());
         let player = self.next_player;
         let entity = self.next_entity;
         self.next_player += 1;
         self.next_entity += 1;
-        let start = PlayerKinematics::spawn_at(spawn);
+        let mut start = PlayerKinematics::spawn_at(spawn);
+        if let Some((_, facing)) = resume {
+            start.facing = facing;
+        }
         let e = self
             .world
             .spawn((
@@ -1042,6 +1131,7 @@ impl Simulation {
                 InputQueue::default(),
                 LastSafe(start),
                 Seat::default(),
+                purse,
                 identity,
             ))
             .id();
@@ -1055,6 +1145,7 @@ impl Simulation {
             let events = m.join(&key, !guest, done, earned);
             self.handle_mission_events(player, &key, events);
         }
+        self.send_wallet(player);
         Spawned { player, entity }
     }
 
@@ -1068,6 +1159,14 @@ impl Simulation {
                 let events = m.leave(&key, t);
                 self.handle_mission_events(player, &key, events);
             }
+        }
+        // Save where they were and put their own vehicles away.
+        if self.world.get::<Seat>(e).is_none_or(|s| s.0.is_none()) {
+            self.checkpoint(e);
+        }
+        self.park_owned_vehicles(e);
+        if let Some(sh) = self.shops.as_mut() {
+            sh.talking.remove(&player);
         }
         self.player_msgs.retain(|(p, _)| *p != player);
         let Some(e) = self.players.remove(&player) else { return false };
@@ -1110,6 +1209,7 @@ impl Simulation {
         self.step_traffic();
         self.step_npcs();
         self.step_missions();
+        self.step_economy();
         // One query-structure rebuild for everything that moved in bulk.
         let moves = self.npc_moves();
         self.world.resource_mut::<Physics>().0.set_npc_positions(&moves);
@@ -1119,9 +1219,9 @@ impl Simulation {
     pub fn entity_states(&mut self) -> Vec<EntityState> {
         let mut out: Vec<EntityState> = self
             .world
-            .query::<(&NetId, &Kinematics, &Seat, &Identity)>()
+            .query::<(&NetId, &Kinematics, &Seat, &Identity, Option<&Purse>)>()
             .iter(&self.world)
-            .map(|(id, k, seat, who)| EntityState {
+            .map(|(id, k, seat, who, purse)| EntityState {
                 id: id.0,
                 kind: EntityKind::Player,
                 position: k.0.position,
@@ -1131,6 +1231,7 @@ impl Simulation {
                 seat: seat.0,
                 name: Some(who.name.clone()),
                 npc: None,
+                outfit: economy::outfit_of(purse),
             })
             .collect();
         out.extend(self.world.query::<(&NetId, &Vehicle)>().iter(&self.world).map(|(id, v)| EntityState {
@@ -1147,10 +1248,13 @@ impl Simulation {
                 ai: v.ai.is_some(),
                 brake: v.brake,
                 indicator: v.indicator,
+                colour: v.colour,
+                owned: v.owner.is_some(),
             }),
             seat: None,
             name: None,
             npc: None,
+            outfit: None,
         }));
         out.extend(self.world.query::<(&NetId, &Npc)>().iter(&self.world).map(|(id, n)| EntityState {
             id: id.0,
@@ -1162,6 +1266,7 @@ impl Simulation {
             seat: None,
             name: n.name.clone(),
             npc: Some(n.info),
+            outfit: None,
         }));
         out.sort_by_key(|e| e.id);
         out
@@ -1407,6 +1512,10 @@ mod tests {
         add(PoiKind::Shop, -30.0, 30.0);
         // 62 m from the shop: far enough for a delivery job.
         add(PoiKind::Home, 45.0, -20.0);
+        // Market stalls and a dealer for the economy tests.
+        add(PoiKind::Shop, -14.0, 22.0);
+        add(PoiKind::Shop, 14.0, 26.0);
+        add(PoiKind::Work, 24.0, 12.0);
         WalkGraph { format_version: 1, nodes, edges: vec![], pois }
     }
 
@@ -1433,8 +1542,9 @@ mod tests {
         // Givers are named NPC entities.
         let givers: Vec<EntityState> =
             s.entity_states().into_iter().filter(|e| e.npc.is_some_and(|n| n.giver)).collect();
-        assert_eq!(givers.len(), 3);
-        assert!(givers.iter().all(|g| g.name.as_deref().is_some_and(|n| n.contains('('))));
+        // Three mission givers ("Name (role)") and three shopkeepers.
+        assert_eq!(givers.len(), 6);
+        assert_eq!(givers.iter().filter(|g| g.name.as_deref().is_some_and(|n| n.contains('('))).count(), 3);
         let shop = givers.iter().find(|g| g.name.as_deref().unwrap().contains("shopkeeper")).unwrap().position;
 
         let mut seq = 0;
@@ -1484,6 +1594,132 @@ mod tests {
         let b = s.spawn_player();
         let msgs = s.take_player_messages();
         assert!(msgs.iter().all(|(p, _)| *p == b.player));
+    }
+
+    fn shop_at(s: &mut Simulation, name: &str) -> Vec3 {
+        s.entity_states()
+            .into_iter()
+            .find(|e| e.name.as_deref().is_some_and(|n| n.starts_with(name)))
+            .unwrap_or_else(|| panic!("no {name}"))
+            .position
+    }
+
+    fn walk_close(s: &mut Simulation, p: PlayerId, to: Vec3, seq: &mut u32) {
+        for _ in 0..4 {
+            walk_to(s, p, to, seq);
+        }
+        for _ in 0..60 {
+            let me = s.player_state(p).unwrap().position;
+            if (me.x - to.x).hypot(me.z - to.z) < 1.8 {
+                break;
+            }
+            *seq += 1;
+            let yaw = (-(to.x - me.x)).atan2(-(to.z - me.z));
+            s.push_input(p, Input { seq: *seq, move_z: 0.4, yaw, ..Input::default() });
+            s.step();
+        }
+    }
+
+    fn cmd(action: game_protocol::ShopAction, item: Option<&str>, qty: Option<u32>) -> game_protocol::ShopCommand {
+        game_protocol::ShopCommand { action, item: item.map(String::from), qty, vehicle: None }
+    }
+
+    #[test]
+    fn shops_sell_food_clothes_and_vehicles() {
+        use game_protocol::ShopAction;
+        let mut s = sim();
+        s.enable_missions(&yard_walk(), 4);
+        assert_eq!(s.shop_count(), 3);
+        let rich = Identity {
+            key: "acct-1".into(),
+            name: "rahim".into(),
+            guest: false,
+            missions_completed: 0,
+            missions_earned: 0,
+            profile: Profile { character: Some("c-1".into()), balance: 20_000, ..Profile::guest() },
+        };
+        let a = s.spawn_identified(rich);
+        let b = s.spawn_player();
+        s.take_player_messages();
+        let mut seq = 0;
+
+        // Sprinting drains stamina until the sprint key stops working.
+        for _ in 0..30 * 12 {
+            seq += 1;
+            s.push_input(
+                a.player,
+                Input { seq, move_z: 1.0, sprint: true, yaw: std::f32::consts::PI, ..Input::default() },
+            );
+            s.step();
+        }
+        let w = s.wallet_of(a.player).unwrap();
+        assert!(w.stamina < 20.0 && !w.can_sprint(), "stamina {}", w.stamina);
+
+        // Tea stall: talk opens the shop, buy two cha, drink one.
+        let tea = shop_at(&mut s, "Tea stall");
+        walk_close(&mut s, a.player, tea, &mut seq);
+        talk_at(&mut s, a.player, &mut seq);
+        let msgs = s.take_player_messages();
+        assert!(msgs.iter().any(|(_, m)| matches!(m, ServerMessage::Shop(v) if v.items.contains(&"cha".to_string()))));
+        s.shop_command(a.player, cmd(ShopAction::Buy, Some("cha"), Some(2)));
+        s.shop_command(a.player, cmd(ShopAction::Buy, Some("shirt-sky"), None)); // not sold here
+        let w = s.wallet_of(a.player).unwrap();
+        assert_eq!((w.balance, w.inventory.get("cha").copied()), (19_970, Some(2)));
+        let before = w.stamina;
+        s.shop_command(a.player, cmd(ShopAction::Use, Some("cha"), None));
+        let w = s.wallet_of(a.player).unwrap();
+        assert!(w.stamina >= before + 19.0 && w.inventory["cha"] == 1);
+
+        // Clothing: buy and wear a shirt; everyone sees it.
+        let cloth = shop_at(&mut s, "Clothing");
+        walk_close(&mut s, a.player, cloth, &mut seq);
+        talk_at(&mut s, a.player, &mut seq);
+        s.shop_command(a.player, cmd(ShopAction::Buy, Some("shirt-maroon"), None));
+        s.shop_command(a.player, cmd(ShopAction::Equip, Some("shirt-maroon"), None));
+        let me = s.entity_states().into_iter().find(|e| e.id == a.entity).unwrap();
+        assert_eq!(me.outfit.unwrap().shirt.as_deref(), Some("shirt-maroon"));
+
+        // Vehicle dealer: a CNG of your own, parked beside you, locked to others.
+        let dealer = shop_at(&mut s, "Vehicle dealer");
+        walk_close(&mut s, a.player, dealer, &mut seq);
+        talk_at(&mut s, a.player, &mut seq);
+        s.shop_command(a.player, cmd(ShopAction::Buy, Some("vehicle-cng"), None));
+        let w = s.wallet_of(a.player).unwrap();
+        assert_eq!(w.vehicles.len(), 1);
+        let cng = w.vehicles[0].entity.expect("parked beside the owner");
+        let info = s.entity_states().into_iter().find(|e| e.id == cng).unwrap().vehicle.unwrap();
+        assert!(info.owned && info.colour.is_some() && !info.ai);
+        // The other player cannot get in.
+        let at = s.vehicle_state(cng).unwrap().0.position;
+        let mut seq_b = 0;
+        walk_to(&mut s, b.player, at, &mut seq_b);
+        press(&mut s, b.player, &mut seq_b, Input::default());
+        assert_eq!(s.seat_of(b.player), None);
+        assert!(s
+            .take_player_messages()
+            .iter()
+            .any(|(p, m)| *p == b.player && matches!(m, ServerMessage::Toast(t) if t.text.contains("someone else"))));
+        // The owner can.
+        walk_to(&mut s, a.player, at, &mut seq);
+        press(&mut s, a.player, &mut seq, Input::default());
+        assert_eq!(s.seat_of(a.player), Some(cng));
+
+        // Everything was queued for the database; guests queue nothing.
+        let writes = s.take_economy_writes();
+        assert!(writes.iter().all(|w| matches!(w, EconomyWrite::Op { character, .. } | EconomyWrite::Checkpoint { character, .. } if character == "c-1")));
+        let ops: Vec<&game_economy::Op> =
+            writes.iter().filter_map(|w| if let EconomyWrite::Op { op, .. } = w { Some(op) } else { None }).collect();
+        assert!(ops
+            .iter()
+            .any(|o| matches!(o, game_economy::Op::Purchase { item, qty: 2, cost: 30, .. } if item == "cha")));
+        assert!(ops.iter().any(|o| matches!(o, game_economy::Op::Consume { .. })));
+        assert!(ops.iter().any(|o| matches!(o, game_economy::Op::Equip { .. })));
+        assert!(ops.iter().any(|o| matches!(o, game_economy::Op::VehicleBought { cost: 12_000, .. })));
+        // Leaving puts the vehicle away and checkpoints (on foot only).
+        press(&mut s, a.player, &mut seq, Input::default());
+        assert!(s.despawn_player(a.player));
+        assert!(s.vehicle_state(cng).is_none(), "owned vehicle leaves with its owner");
+        assert!(s.take_economy_writes().iter().any(|w| matches!(w, EconomyWrite::Checkpoint { .. })));
     }
 
     #[test]

@@ -15,6 +15,7 @@ game-network.workspace = true
 game-auth.workspace = true
 game-storage.workspace = true
 game-mission.workspace = true
+game-economy.workspace = true
 uuid.workspace = true
 axum.workspace = true
 tokio.workspace = true

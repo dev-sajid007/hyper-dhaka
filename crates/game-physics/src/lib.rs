@@ -345,6 +345,16 @@ impl PhysicsWorld {
         self.query.intersection_with_shape(&self.bodies, &self.colliders, &iso, &v.shape, filter).is_none()
     }
 
+    /// Would vehicle `id` at `pos`/`yaw` overlap static geometry (buildings,
+    /// kerbs, pillars)? The capsule floats above the ground plane.
+    pub fn vehicle_static_clear(&self, id: u32, pos: Vec3, yaw: f32) -> bool {
+        let Some(v) = self.vehicles.get(&id).copied() else { return true };
+        let iso = self.vehicle_pose(v.radius, pos, yaw);
+        let filter = QueryFilter::default().groups(InteractionGroups::new(Group::ALL, GROUP_STATIC));
+        self.query.intersection_with_shape(&self.bodies, &self.colliders, &iso, &v.shape, filter).is_none()
+            && !self.inside_solid(pos)
+    }
+
     pub fn vehicle_count(&self) -> usize {
         self.vehicles.len()
     }

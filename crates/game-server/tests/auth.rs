@@ -300,3 +300,109 @@ async fn account_mission_totals_load_at_sign_in() {
     assert_eq!((m.completed, m.earned), (1, 90));
     srv.stop().await;
 }
+
+async fn wallet_message(ws: &mut Ws) -> WalletState {
+    for _ in 0..200 {
+        match recv(ws).await {
+            Some(ServerMessage::Wallet(w)) => return w,
+            Some(_) => continue,
+            None => break,
+        }
+    }
+    panic!("no wallet message");
+}
+
+/// Walk straight towards `to` until within `r` metres.
+async fn walk_near(ws: &mut Ws, me: u32, to: Vec3, r: f32, seq: &mut u32) -> Vec3 {
+    for _ in 0..600 {
+        let s = next_snapshot(ws).await;
+        let p = s.entities.iter().find(|e| e.id == me).unwrap().position;
+        let (dx, dz) = (to.x - p.x, to.z - p.z);
+        if dx.hypot(dz) < r {
+            return p;
+        }
+        *seq += 1;
+        send(ws, &ClientMessage::Input(Input { seq: *seq, move_z: 0.7, yaw: (-dx).atan2(-dz), ..Input::default() }))
+            .await;
+    }
+    panic!("could not reach {to:?}");
+}
+
+#[tokio::test]
+async fn purchases_persist_and_players_resume_where_they_left() {
+    let Some(db) = database() else { return };
+    let url = db.0.clone();
+    let config = ServerConfig {
+        database_url: Some(db),
+        world: WorldChoice::Map("mirpur10".into()),
+        traffic_vehicles: 0,
+        npcs: 0,
+        ..test_config()
+    };
+    let srv = TestServer::start_config(config.clone()).await;
+    let name = unique("Habib");
+    let creds = json!({ "username": name, "password": "correct horse" });
+    let (_, session) = post_json(&srv.http("/api/v1/auth/register"), Some(creds.clone())).await;
+    let user: uuid::Uuid = session["user"]["id"].as_str().unwrap().parse().unwrap();
+    let (mut ws, welcome) = handshake_with(&srv.ws_url(), session["ticket"].as_str()).await;
+    let w = wallet_message(&mut ws).await;
+    assert_eq!((w.balance, w.persistent), (500, true));
+
+    let first = next_snapshot(&mut ws).await;
+    let tea = first
+        .entities
+        .iter()
+        .find(|e| e.name.as_deref() == Some("Tea stall"))
+        .expect("tea stall near the spawn")
+        .position;
+    let mut seq = 0;
+    let stood = walk_near(&mut ws, welcome.entity_id, tea, 2.2, &mut seq).await;
+    for talk in [true, false] {
+        seq += 1;
+        send(&mut ws, &ClientMessage::Input(Input { seq, talk, ..Input::default() })).await;
+    }
+    loop {
+        if let Some(ServerMessage::Shop(v)) = recv(&mut ws).await {
+            assert!(v.items.contains(&"cha".to_string()));
+            break;
+        }
+    }
+    let buy = ShopCommand { action: ShopAction::Buy, item: Some("cha".into()), qty: Some(2), vehicle: None };
+    send(&mut ws, &ClientMessage::Shop(buy)).await;
+    let w = loop {
+        let w = wallet_message(&mut ws).await;
+        if w.balance < 500 {
+            break w;
+        }
+    };
+    assert_eq!(w.balance, 470);
+    assert_eq!(w.inventory, vec![InventoryEntry { item: "cha".into(), qty: 2 }]);
+    ws.close(None).await.unwrap();
+    drop(ws);
+
+    // The writer applies the purchase and the logout checkpoint.
+    let store = game_storage::Store::connect(&url, 2).await.unwrap();
+    let mut row = None;
+    for _ in 0..50 {
+        let c = store.load_or_create_character(user, 500).await.unwrap();
+        if c.balance == 470 && c.state.is_some() {
+            row = Some(c);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let last = store.load_or_create_character(user, 500).await.unwrap();
+    let row = row.unwrap_or_else(|| panic!("purchase and checkpoint not persisted: {last:?}"));
+    assert_eq!(row.inventory, vec![("cha".to_string(), 2)]);
+    assert!(store.ledger_consistent(row.id).await.unwrap());
+
+    // Back again: same wallet, standing where they left off.
+    let (_, again) = post_json(&srv.http("/api/v1/auth/login"), Some(creds)).await;
+    let (mut ws, welcome) = handshake_with(&srv.ws_url(), again["ticket"].as_str()).await;
+    let w = wallet_message(&mut ws).await;
+    assert_eq!((w.balance, w.inventory.len()), (470, 1));
+    let s = next_snapshot(&mut ws).await;
+    let p = s.entities.iter().find(|e| e.id == welcome.entity_id).unwrap().position;
+    assert!((p.x - stood.x).hypot(p.z - stood.z) < 3.0, "resumed at {p:?}, left at {stood:?}");
+    srv.stop().await;
+}

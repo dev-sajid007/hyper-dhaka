@@ -19,8 +19,9 @@ use game_auth::{
     dummy_verify, hash_password, new_refresh_token, refresh_hash, validate_password, validate_username,
     verify_password, Claims, RateLimiter, TicketKey, TICKET_TTL_MS,
 };
-use game_core::Identity;
+use game_core::{Identity, Profile};
 use game_network::Authenticator;
+use game_protocol::VehicleModel;
 use game_protocol::{AuthError, Credentials, Session, UserInfo};
 use game_storage::{Refresh, Store, StoreError};
 use tokio::sync::Semaphore;
@@ -112,11 +113,18 @@ impl AuthService {
                     return Err("guest play is disabled".to_string());
                 }
                 let (mut done, mut earned) = (0, 0);
+                let mut profile = Profile::guest();
                 if let (false, Some(store), Ok(id)) = (claims.guest, this.store(), claims.sub.parse::<uuid::Uuid>()) {
                     match store.mission_totals(id).await {
                         Ok(t) => (done, earned) = t,
                         Err(e) => tracing::warn!("mission totals unavailable: {e}"),
                     }
+                    // Without the character the economy could not be saved: refuse.
+                    let c = store.load_or_create_character(id, game_economy::STARTING_GRANT).await.map_err(|e| {
+                        tracing::error!(user = %id, "character load failed: {e}");
+                        "your character could not be loaded; try again shortly".to_string()
+                    })?;
+                    profile = profile_of(&c);
                 }
                 Ok(Identity {
                     key: claims.sub,
@@ -124,6 +132,7 @@ impl AuthService {
                     guest: claims.guest,
                     missions_completed: done,
                     missions_earned: earned,
+                    profile,
                 })
             })
         })
@@ -187,6 +196,29 @@ impl AuthService {
         let mut res = (status, Json(self.session(&id.to_string(), name, false))).into_response();
         res.headers_mut().insert(header::SET_COOKIE, self.cookie(&token, REFRESH_TTL));
         Ok(res)
+    }
+}
+
+/// The in-game profile of a stored character.
+fn profile_of(c: &game_storage::CharacterRow) -> Profile {
+    let model = |m: &str| match m {
+        "car" => Some(VehicleModel::Car),
+        "cng" => Some(VehicleModel::Cng),
+        "bus" => Some(VehicleModel::Bus),
+        _ => None,
+    };
+    Profile {
+        character: Some(c.id.to_string()),
+        balance: c.balance,
+        inventory: c.inventory.clone(),
+        outfit: game_protocol::Outfit { shirt: c.shirt.clone(), trousers: c.trousers.clone() },
+        stamina: c.state.map_or(game_protocol::STAMINA_MAX, |s| s.2),
+        vehicles: c
+            .vehicles
+            .iter()
+            .filter_map(|(id, m, colour)| Some((id.simple().to_string(), model(m)?, *colour)))
+            .collect(),
+        resume: c.state.map(|(p, facing, _)| (game_protocol::Vec3::new(p[0], p[1], p[2]), facing)),
     }
 }
 

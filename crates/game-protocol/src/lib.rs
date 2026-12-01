@@ -10,6 +10,7 @@
 mod auth;
 mod codec;
 mod config;
+mod economy;
 mod map;
 mod messages;
 mod mission;
@@ -21,6 +22,10 @@ mod vehicle;
 pub use auth::{AuthConfig, AuthError, Credentials, Session, UserInfo};
 pub use codec::{decode_client, decode_server, encode_client, encode_server, DecodeError, EncodeError};
 pub use config::{MovementConfig, Obstacle, PublicConfig, WorldConfig};
+pub use economy::{
+    InventoryEntry, ItemDef, ItemKind, Outfit, OwnedVehicle, ShopAction, ShopCommand, ShopKind, ShopView, Toast,
+    ToastTone, WalletState, MAX_BUY_QTY, MAX_ID_LEN, STAMINA_MAX,
+};
 pub use map::{
     is_safe_asset_name, ChunkCollision, ChunkEntry, MapManifest, MapOrigin, MapRef, MapSource, Prism,
     MAP_FORMAT_VERSION,
@@ -53,7 +58,10 @@ pub use vehicle::{VehicleInfo, VehicleModel, VehicleSpawn, VehicleSpec};
 /// game clock (`PublicConfig.clock`).
 /// v8 (M10): missions (`input.talk`, `mission` command; `missions`,
 /// `dialogue` and `missionNotice` messages) and giver NPCs.
-pub const PROTOCOL_VERSION: u16 = 8;
+/// v9 (M11): economy (`shop` command; `wallet`, `shop` and `toast`
+/// messages; `PublicConfig.catalog`; `EntityState.outfit`;
+/// `VehicleInfo.colour` / `owner`).
+pub const PROTOCOL_VERSION: u16 = 9;
 
 /// Maximum accepted size of a single client→server message, in bytes.
 pub const MAX_CLIENT_MESSAGE_BYTES: usize = 4096;

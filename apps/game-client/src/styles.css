@@ -142,3 +142,28 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
 }
 .toast.failed { border-left-color: #e0524a; }
 .toast.abandoned { border-left-color: #8b949e; }
+.stamina { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); width: 180px; height: 6px; border-radius: 3px; background: rgba(12, 14, 18, 0.6); overflow: hidden; pointer-events: none; }
+.stamina .fill { height: 100%; background: #4cc274; transition: width 0.3s; }
+.stamina.low .fill { background: #e0524a; }
+.panel {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 120px);
+  overflow-y: auto; box-sizing: border-box; padding: 16px 18px; border-radius: 12px; background: rgba(14, 17, 22, 0.95); color: #eee;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.panel h2 { margin: 0 0 10px; font-size: 16px; display: flex; justify-content: space-between; }
+.panel .balance { color: #ffd27a; }
+.panel ul { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.panel li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: #1b2028; }
+.panel .name { flex: 1; }
+.panel .effect { font-size: 12px; color: #9ad1ff; }
+.panel .price { color: #ffd27a; font-variant-numeric: tabular-nums; }
+.panel .owned { font-size: 12px; color: #8b949e; }
+.panel .note { margin: 0 0 8px; font-size: 12px; color: #9aa3ad; }
+.panel .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #3a414b; }
+.panel button { background: #2f9e5b; color: #fff; border: 0; border-radius: 5px; padding: 4px 10px; font: inherit; cursor: pointer; }
+.panel button:disabled { opacity: 0.4; cursor: default; }
+.panel button.close { background: #333a44; }
+.toasts { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; pointer-events: none; }
+.toasts .chip { padding: 6px 12px; border-radius: 8px; background: rgba(14, 17, 22, 0.92); color: #eee; font-size: 13px; border-left: 3px solid #8b949e; }
+.toasts .chip.good { border-left-color: #2f9e5b; }
+.toasts .chip.bad { border-left-color: #e0524a; }

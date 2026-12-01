@@ -88,6 +88,10 @@ pub struct EntityState {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub npc: Option<crate::NpcInfo>,
+    /// Players' bought clothing (absent = default look).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub outfit: Option<crate::Outfit>,
 }
 
 /// C→S, first message on a connection.
@@ -201,6 +205,7 @@ pub enum ClientMessage {
     Input(Input),
     Ping(Ping),
     Mission(crate::MissionCommand),
+    Shop(crate::ShopCommand),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -214,4 +219,7 @@ pub enum ServerMessage {
     Missions(crate::MissionState),
     Dialogue(crate::GiverDialogue),
     MissionNotice(crate::MissionNotice),
+    Wallet(crate::WalletState),
+    Shop(crate::ShopView),
+    Toast(crate::Toast),
 }

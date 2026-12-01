@@ -40,6 +40,8 @@ pub struct SimConfig {
     pub clock: game_protocol::GameClock,
     /// Finished missions of signed-in players, for persistence.
     pub mission_sink: Option<mpsc::UnboundedSender<game_mission::MissionRecord>>,
+    /// Money, inventory, outfit and checkpoint changes of signed-in players.
+    pub economy_sink: Option<mpsc::UnboundedSender<crate::EconomyWrite>>,
 }
 
 impl Default for SimConfig {
@@ -58,6 +60,7 @@ impl Default for SimConfig {
             npcs: 120,
             clock: game_protocol::GameClock { day_length_ms: 48 * 60 * 1000, start_minute: 8 * 60 },
             mission_sink: None,
+            economy_sink: None,
         }
     }
 }
@@ -119,6 +122,7 @@ pub enum SimCommand {
     Join(JoinRequest),
     Input { player: PlayerId, input: Input },
     Mission { player: PlayerId, cmd: game_protocol::MissionCommand },
+    Shop { player: PlayerId, cmd: game_protocol::ShopCommand },
     Leave { player: PlayerId },
 }
 
@@ -154,6 +158,11 @@ impl SimClient {
     /// Non-blocking; returns false if the command channel is full or closed.
     pub fn try_input(&self, player: PlayerId, input: Input) -> bool {
         self.tx.try_send(SimCommand::Input { player, input }).is_ok()
+    }
+
+    /// Queue a shop / inventory command; false if the queue is full.
+    pub fn try_shop(&self, player: PlayerId, cmd: game_protocol::ShopCommand) -> bool {
+        self.tx.try_send(SimCommand::Shop { player, cmd }).is_ok()
     }
 
     /// Queue a mission command; false if the queue is full.
@@ -392,6 +401,7 @@ impl Loop {
             }
             SimCommand::Input { player, input } => self.sim.push_input(player, input),
             SimCommand::Mission { player, cmd } => self.sim.mission_command(player, cmd),
+            SimCommand::Shop { player, cmd } => self.sim.shop_command(player, cmd),
             SimCommand::Leave { player } => self.remove(player, None),
         }
     }
@@ -407,6 +417,11 @@ impl Loop {
                     let _ = slot.outbox.try_send(bytes);
                 }
                 Err(e) => tracing::error!("encode mission message: {e}"),
+            }
+        }
+        for write in self.sim.take_economy_writes() {
+            if let Some(sink) = &self.config.economy_sink {
+                let _ = sink.send(write);
             }
         }
         for (record, account) in self.sim.take_mission_records() {
@@ -496,10 +511,14 @@ mod tests {
     }
 
     async fn next_snapshot(rx: &mut mpsc::Receiver<Frame>) -> Snapshot {
-        let bytes = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap().unwrap();
-        match decode_server(&bytes).unwrap() {
-            ServerMessage::Snapshot(s) => s,
-            other => panic!("unexpected {other:?}"),
+        loop {
+            let bytes = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap().unwrap();
+            match decode_server(&bytes).unwrap() {
+                ServerMessage::Snapshot(s) => return s,
+                // Per-player messages (wallet, missions) are interleaved.
+                ServerMessage::Wallet(_) | ServerMessage::Missions(_) | ServerMessage::Toast(_) => continue,
+                other => panic!("unexpected {other:?}"),
+            }
         }
     }
 
@@ -566,6 +585,7 @@ mod tests {
             guest: false,
             missions_completed: 0,
             missions_earned: 0,
+            profile: crate::Profile::guest(),
         };
         let (tx_a, _rx_a) = mpsc::channel(64);
         let (kick_a, kick_rx_a) = oneshot::channel();

@@ -237,6 +237,23 @@ async fn read_loop(
         };
         match msg {
             ClientMessage::Hello(_) => return Some((ErrorCode::ProtocolViolation, "duplicate hello".into())),
+            ClientMessage::Shop(cmd) => {
+                if cmd.validate().is_err() {
+                    violations += 1;
+                    if violations > limits.max_violations {
+                        return Some((ErrorCode::ProtocolViolation, "bad shop commands".into()));
+                    }
+                    continue;
+                }
+                if !mission_bucket.try_take(Instant::now()) {
+                    violations += 1;
+                    if violations > limits.max_violations {
+                        return Some((ErrorCode::RateLimited, "too many shop commands".into()));
+                    }
+                    continue;
+                }
+                let _ = sim.try_shop(player, cmd);
+            }
             ClientMessage::Mission(cmd) => {
                 if !mission_bucket.try_take(Instant::now()) {
                     violations += 1;

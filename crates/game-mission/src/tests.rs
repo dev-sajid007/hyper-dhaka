@@ -29,7 +29,7 @@ fn missions() -> Missions {
 }
 
 fn ctx(pos: [f32; 2], t_ms: u64) -> PlayerCtx {
-    PlayerCtx { pos, driving: None, talk_pressed: false, t_ms }
+    PlayerCtx { pos, driving: None, talk_pressed: false, t_ms, funds: 10_000 }
 }
 
 fn talk(pos: [f32; 2], t_ms: u64) -> PlayerCtx {
@@ -156,7 +156,13 @@ fn errands_go_to_the_shop_and_back_without_a_deadline() {
     let active = state(&accept(&mut m, "p1", offer.id, home, 0)).unwrap().active.unwrap();
     assert!(active.deadline_ms.is_none() && active.cargo.is_none());
     let shop = [active.stages[0].target.x, active.stages[0].target.z];
-    let st = state(&m.update("p1", talk(shop, 60_000))).unwrap();
+    // Short of money: told so, nothing advances.
+    let broke = m.update("p1", PlayerCtx { funds: 10, ..talk(shop, 60_000) });
+    assert!(matches!(broke.as_slice(), [Event::Info(t)] if t.contains("You need")));
+    let ev = m.update("p1", talk(shop, 60_000));
+    let spent = ev.iter().find_map(|e| if let Event::Spend { amount, .. } = e { Some(*amount) } else { None });
+    assert!(spent.is_some_and(|a| a >= 80 && u64::from(offer.reward) > a), "pays for shopping; reward covers it");
+    let st = state(&ev).unwrap();
     assert_eq!((st.active.as_ref().unwrap().current, st.active.unwrap().cargo.as_deref()), (1, Some("Shopping")));
     // Talking to the neighbour completes the errand instead of opening a dialogue.
     let ev = m.update("p1", talk(home, 10_000_000));
@@ -191,4 +197,19 @@ fn commands_are_validated_and_leaving_abandons() {
     // Totals never go backwards on re-join.
     m.join("p1", true, 0, 0);
     assert!(m.state("p1").unwrap().active.is_none());
+}
+
+#[test]
+fn mission_ids_never_repeat_across_restarts() {
+    // Two servers with the same seed (a restart): ids are database keys and
+    // must still differ.
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let mut m = missions();
+        m.join("p1", true, 0, 0);
+        let (_, at) = giver(&m, crate::GiverRole::Shopkeeper);
+        let offer = dialogue_offers(&m.update("p1", talk(at, 0)))[0].clone();
+        ids.push(state(&accept(&mut m, "p1", offer.id, at, 0)).unwrap().active.unwrap().id);
+    }
+    assert_ne!(ids[0], ids[1]);
 }

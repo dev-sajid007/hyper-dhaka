@@ -54,6 +54,8 @@ export class VehicleMesh {
     shadows: CasterSink,
     readonly id: number,
     readonly spec: VehicleSpec,
+    /** Paint of an owned vehicle (palette index); default varies by id. */
+    colour?: number | null,
   ) {
     this.root = new TransformNode(`vehicle-${id}`, scene);
     this.root.rotationQuaternion = Quaternion.Identity();
@@ -111,7 +113,7 @@ export class VehicleMesh {
     const L = spec.length;
     const W = spec.width;
     if (spec.model === "car") {
-      const paint = pbr("paint", CAR_COLOURS[id % CAR_COLOURS.length]!, 0.3, 0.4);
+      const paint = pbr("paint", CAR_COLOURS[(colour ?? id) % CAR_COLOURS.length]!, 0.3, 0.4);
       const r = 0.31;
       box("body", W, 0.62, L, 0, 0.3 + 0.31, 0, paint);
       box("hood", W * 0.98, 0.12, L * 0.28, 0, 0.98, -L * 0.33, paint);
@@ -133,7 +135,7 @@ export class VehicleMesh {
         wheel(s * ax, az, r, 0.2, false);
       }
     } else if (spec.model === "bus") {
-      const lower = pbr("paint", BUS_LIVERIES[id % BUS_LIVERIES.length]!, 0.45, 0.15);
+      const lower = pbr("paint", BUS_LIVERIES[(colour ?? id) % BUS_LIVERIES.length]!, 0.45, 0.15);
       const cream = pbr("cream", [0.9, 0.86, 0.74], 0.5, 0.05);
       const r = 0.48;
       const H = spec.height;

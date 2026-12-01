@@ -91,5 +91,7 @@ pub struct PublicConfig {
     pub auth: AuthConfig,
     /// Time of day (derived from the server tick).
     pub clock: crate::GameClock,
+    /// Everything shops sell.
+    pub catalog: Vec<crate::ItemDef>,
     pub world: WorldConfig,
 }

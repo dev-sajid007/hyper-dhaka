@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { PRESET_NAMES, PRESETS, type PresetName } from "../engine/graphics";
 import type { HudStore } from "./hudStore";
+import { InventoryPanel, ShopPanel, StaminaBar, Toasts } from "./EconomyUi";
 import { Dialogue, JobPanel, taka, Toast } from "./MissionUi";
 
 const STATE_LABEL: Record<string, string> = {
@@ -85,11 +86,14 @@ export function Hud({ store }: { store: HudStore }) {
             {s.playerName}
             {s.guest ? <span className="badge">guest</span> : null}
           </span>
-          {s.wallet ? (
-            <span className="wallet" title={`${s.wallet.completed} jobs completed`}>
-              {taka(s.wallet.earned)} · {s.wallet.completed} jobs
+          {s.purse ? (
+            <span className="wallet" title={`${s.wallet?.completed ?? 0} jobs completed`}>
+              {taka(s.purse.balance)} · {s.wallet?.completed ?? 0} jobs
             </span>
           ) : null}
+          <button type="button" onClick={store.toggleInventory} title="Inventory (I)">
+            Bag
+          </button>
           <button type="button" onClick={store.logout}>
             {s.guest ? "Leave" : "Sign out"}
           </button>
@@ -111,6 +115,10 @@ export function Hud({ store }: { store: HudStore }) {
           </button>
         </div>
       ) : null}
+      <StaminaBar s={s} />
+      <ShopPanel s={s} store={store} />
+      <InventoryPanel s={s} store={store} />
+      <Toasts s={s} />
       <JobPanel s={s} store={store} />
       <Dialogue s={s} store={store} />
       <Toast s={s} />
@@ -122,7 +130,7 @@ export function Hud({ store }: { store: HudStore }) {
         </a>
       ) : null}
       {!s.pointerLocked && ok ? (
-        <div className="hint">Click to look around · WASD move · Shift sprint · Space jump · E drive · F talk · Wheel zoom · Esc release mouse</div>
+        <div className="hint">Click to look around · WASD move · Shift sprint · Space jump · E drive · F talk · I bag · Wheel zoom · Esc release mouse</div>
       ) : null}
     </>
   );

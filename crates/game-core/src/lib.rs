@@ -12,4 +12,4 @@ pub use runner::{
     SimUnavailable,
 };
 pub use scheduler::{Advance, TickScheduler};
-pub use sim::{Identity, Recovery, Simulation, Spawned, MAX_PENDING_INPUTS};
+pub use sim::{EconomyWrite, Identity, Profile, Recovery, Simulation, Spawned, MAX_PENDING_INPUTS};

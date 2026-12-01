@@ -81,4 +81,11 @@ pub struct VehicleInfo {
     /// Turn indicator: −1 left, 0 off, 1 right.
     #[serde(default)]
     pub indicator: i8,
+    /// Paint colour of an owned vehicle (index into the client's palette).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub colour: Option<u8>,
+    /// Owned by a player: only they can drive it.
+    #[serde(default)]
+    pub owned: bool,
 }

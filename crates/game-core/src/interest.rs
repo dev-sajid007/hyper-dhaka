@@ -78,6 +78,7 @@ mod tests {
             seat: None,
             name: None,
             npc: None,
+            outfit: None,
         }
     }
 

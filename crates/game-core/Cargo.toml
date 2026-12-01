@@ -13,6 +13,7 @@ game-vehicle.workspace = true
 game-traffic.workspace = true
 game-npc.workspace = true
 game-mission.workspace = true
+game-economy.workspace = true
 rand.workspace = true
 bevy_ecs.workspace = true
 tokio = { workspace = true, features = ["sync"] }

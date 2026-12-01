@@ -47,6 +47,8 @@ pub struct PlayerCtx {
     pub driving: Option<(u32, f32)>,
     pub talk_pressed: bool,
     pub t_ms: u64,
+    /// Money the player has (errands cost money at the shop).
+    pub funds: u64,
 }
 
 /// A finished mission, for persistence.
@@ -84,6 +86,14 @@ pub enum Event {
         pos: [f32; 2],
         look: u32,
     },
+    /// Take `amount` from the player's wallet (errand shopping); `key` is unique.
+    Spend {
+        amount: u64,
+        key: String,
+        reason: String,
+    },
+    /// A short message for the player.
+    Info(String),
 }
 
 #[derive(Debug, Clone)]
@@ -94,6 +104,8 @@ struct Offer {
     reward: u32,
     limit_s: Option<u32>,
     passenger_look: u32,
+    /// Money spent at each stage (errand shopping).
+    cost_at: Vec<u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -111,6 +123,7 @@ struct Mission {
     deadline_ms: Option<u64>,
     limit_ms: Option<u64>,
     passenger_look: u32,
+    cost_at: Vec<u32>,
     /// Vehicle carrying the passenger.
     carried_in: Option<u32>,
 }
@@ -331,6 +344,7 @@ impl Missions {
                         reward,
                         limit_s: Some(limit),
                         passenger_look: 0,
+                        cost_at: vec![0],
                     }
                 }
                 GiverRole::Dispatcher => {
@@ -378,26 +392,32 @@ impl Missions {
                         reward,
                         limit_s: Some(limit),
                         passenger_look: self.rng.gen::<u32>() & 0x00ff_ffff,
+                        cost_at: vec![0, 0],
                     }
                 }
                 GiverRole::Neighbour => {
                     let Some(shop) = self.pick_place(&[PoiKind::Shop], g.pos, 50.0, 400.0) else { continue };
                     let d = dist(g.pos, shop);
                     let list = SHOPPING[self.rng.gen_range(0..SHOPPING.len())];
-                    let reward = round5(40.0 + d * 0.3);
+                    // The shopping costs money up front; the neighbour pays it back with the reward.
+                    let cost = round5(self.rng.gen_range(80.0..220.0));
+                    let reward = round5(40.0 + d * 0.3) + cost;
                     Offer {
                         public: MissionOffer {
                             id,
                             kind: MissionKind::Errand,
                             title: format!("Shopping: {list}"),
-                            summary: format!("Buy {list} at a shop {:.0} m away and bring it back.", d),
+                            summary: format!(
+                                "Buy {list} (about ৳{cost}) at a shop {:.0} m away and bring it back. Paid back with the reward.",
+                                d
+                            ),
                             reward,
                             distance_m: (2.0 * d) as u32,
                             time_limit_s: None,
                         },
                         stages: vec![
                             MissionStage {
-                                text: format!("Buy {list} at the shop (F)"),
+                                text: format!("Buy {list} for ৳{cost} at the shop (F)"),
                                 goal: StageGoal::Interact,
                                 target: v3(shop),
                                 radius: 3.5,
@@ -413,6 +433,7 @@ impl Missions {
                         reward,
                         limit_s: None,
                         passenger_look: 0,
+                        cost_at: vec![cost, 0],
                     }
                 }
             };
@@ -485,18 +506,29 @@ impl Missions {
         let at = [stage.target.x, stage.target.z];
         let near = dist(at, ctx.pos) <= stage.radius;
         let stopped = ctx.driving.is_some_and(|(_, s)| s <= STOP_SPEED);
+        let cost = m.cost_at.get(m.current).copied().unwrap_or(0);
         let done = match stage.goal {
             StageGoal::Reach => near,
             StageGoal::Interact => {
-                let ok = near && ctx.talk_pressed && ctx.driving.is_none();
-                *talk_used |= ok;
-                ok
+                let pressed = near && ctx.talk_pressed && ctx.driving.is_none();
+                *talk_used |= pressed;
+                if pressed && u64::from(cost) > ctx.funds {
+                    return vec![Event::Info(format!("You need ৳{cost} for the shopping."))];
+                }
+                pressed
             }
             StageGoal::PickUp => near && stopped,
             StageGoal::DropOff => near && stopped && m.carried_in.is_some(),
         };
         if !done {
             return out;
+        }
+        if cost > 0 {
+            out.push(Event::Spend {
+                amount: u64::from(cost),
+                key: format!("errand:{}:{}", m.id, m.current),
+                reason: format!("Shopping for {}", m.title),
+            });
         }
         match stage.goal {
             StageGoal::PickUp => {
@@ -542,7 +574,10 @@ impl Missions {
                     return out;
                 }
                 let Some(offer) = offers.into_iter().find(|o| Some(o.public.id) == cmd.offer) else { return out };
-                let id = format!("{:016x}{:016x}", self.rng.gen::<u64>(), self.rng.gen::<u64>());
+                // Ids must be unique across server restarts (they are idempotency keys in
+                // the database), so they come from the OS, not the seeded generator.
+                let mut os = rand::thread_rng();
+                let id = format!("{:016x}{:016x}", os.gen::<u64>(), os.gen::<u64>());
                 let limit_ms = offer.limit_s.map(|s| u64::from(s) * 1000);
                 let m = Mission {
                     id: id.clone(),
@@ -557,6 +592,7 @@ impl Missions {
                     deadline_ms: limit_ms.map(|l| ctx.t_ms + l),
                     limit_ms,
                     passenger_look: offer.passenger_look,
+                    cost_at: offer.cost_at,
                     carried_in: None,
                 };
                 if m.kind == MissionKind::Passenger {

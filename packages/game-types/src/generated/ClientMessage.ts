@@ -3,5 +3,6 @@ import type { Hello } from "./Hello";
 import type { Input } from "./Input";
 import type { MissionCommand } from "./MissionCommand";
 import type { Ping } from "./Ping";
+import type { ShopCommand } from "./ShopCommand";
 
-export type ClientMessage = { "type": "hello" } & Hello | { "type": "input" } & Input | { "type": "ping" } & Ping | { "type": "mission" } & MissionCommand;
+export type ClientMessage = { "type": "hello" } & Hello | { "type": "input" } & Input | { "type": "ping" } & Ping | { "type": "mission" } & MissionCommand | { "type": "shop" } & ShopCommand;

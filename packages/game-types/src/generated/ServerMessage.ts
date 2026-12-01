@@ -4,7 +4,10 @@ import type { GiverDialogue } from "./GiverDialogue";
 import type { MissionNotice } from "./MissionNotice";
 import type { MissionState } from "./MissionState";
 import type { Pong } from "./Pong";
+import type { ShopView } from "./ShopView";
 import type { Snapshot } from "./Snapshot";
+import type { Toast } from "./Toast";
+import type { WalletState } from "./WalletState";
 import type { Welcome } from "./Welcome";
 
-export type ServerMessage = { "type": "welcome" } & Welcome | { "type": "snapshot" } & Snapshot | { "type": "error" } & ErrorMessage | { "type": "pong" } & Pong | { "type": "missions" } & MissionState | { "type": "dialogue" } & GiverDialogue | { "type": "missionNotice" } & MissionNotice;
+export type ServerMessage = { "type": "welcome" } & Welcome | { "type": "snapshot" } & Snapshot | { "type": "error" } & ErrorMessage | { "type": "pong" } & Pong | { "type": "missions" } & MissionState | { "type": "dialogue" } & GiverDialogue | { "type": "missionNotice" } & MissionNotice | { "type": "wallet" } & WalletState | { "type": "shop" } & ShopView | { "type": "toast" } & Toast;

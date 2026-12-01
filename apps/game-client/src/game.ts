@@ -32,6 +32,7 @@ import { floorHeight, fromServer, wrapAngle, yawOfQuat, type CollisionPrism } fr
 import { Predictor } from "./player/prediction";
 import type { HudStore, JobView } from "./ui/hudStore";
 import { Nameplates } from "./ui/nameplates";
+import { outfitKey, outfitPalette, StaminaGate, vehiclePrompt } from "./economy/client";
 import { MissionMarker } from "./mission/marker";
 import { NpcCrowd } from "./npc/crowd";
 import { SignalHeads } from "./traffic/signals";
@@ -50,6 +51,7 @@ const STREAM_INTERVAL_MS = 400;
 
 interface Remote {
   avatar: Humanoid;
+  outfit: string;
   name: string | null;
   seated: boolean;
   buffer: InterpolationBuffer;
@@ -162,6 +164,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
   const crowd = new NpcCrowd(scene, shadows, config.movement);
   const marker = new MissionMarker(scene, session.nameplateLayer);
   let missionState: MissionState | null = null;
+  const catalog = new Map(config.catalog.map((i) => [i.id, i]));
+  const stamina = new StaminaGate();
+  let myVehicles = new Set<number>();
+  let localOutfit = "";
+  hud.set({ catalog: config.catalog });
   const applyPreset = (name: PresetName) => {
     preset = name;
     const p = PRESETS[name];
@@ -259,7 +266,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     crowd.clear();
     missionState = null;
     marker.set(null);
-    hud.set({ job: null, dialogue: null });
+    localOutfit = "";
+    hud.set({ job: null, dialogue: null, shop: null });
   }
 
   function handleMessage(msg: ServerMessage, at: number): void {
@@ -288,6 +296,18 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
         if (a) hud.set({ dialogue: null });
         break;
       }
+      case "wallet":
+        stamina.update(msg.stamina);
+        myVehicles = new Set(msg.vehicles.flatMap((v) => (v.entity != null ? [v.entity] : [])));
+        hud.set({ purse: msg, myVehicles: [...myVehicles] });
+        break;
+      case "shop":
+        hud.set({ shop: msg, inventoryOpen: false });
+        if (document.pointerLockElement) document.exitPointerLock();
+        break;
+      case "toast":
+        hud.pushToast(msg.text, msg.tone);
+        break;
       case "dialogue":
         hud.set({ dialogue: msg });
         // Free the mouse so the player can click an offer.
@@ -349,7 +369,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     if (!info || !spec) return;
     let v = vehicles.get(e.id);
     if (!v) {
-      v = { mesh: new VehicleMesh(scene, shadows, e.id, spec), buffer: new InterpolationBuffer(), info, latest: e };
+      v = { mesh: new VehicleMesh(scene, shadows, e.id, spec, info.colour), buffer: new InterpolationBuffer(), info, latest: e };
       vehicles.set(e.id, v);
     }
     v.info = info;
@@ -394,7 +414,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
         stepDt,
       );
       local = {
-        avatar: new Humanoid(scene, shadows, "local", config.movement, paletteFor(e.id)),
+        avatar: new Humanoid(scene, shadows, "local", config.movement, outfitPalette(paletteFor(e.id), e.outfit, catalog)),
         animator: new Animator(),
         lastFacing: facing,
         lastSpeed: 0,
@@ -403,6 +423,13 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
       controls.yaw = facing;
       return;
     }
+    // New clothes: rebuild the character with the new colours.
+    const key = outfitKey(e.outfit);
+    if (local && key !== localOutfit) {
+      localOutfit = key;
+      local.avatar.dispose();
+      local.avatar = new Humanoid(scene, shadows, "local", config.movement, outfitPalette(paletteFor(e.id), e.outfit, catalog));
+    }
     predictor.reconcile(e, ackSeq);
   }
 
@@ -410,7 +437,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     let r = remotes.get(e.id);
     if (!r) {
       r = {
-        avatar: new Humanoid(scene, shadows, `remote-${e.id}`, config.movement, paletteFor(e.id)),
+        avatar: new Humanoid(scene, shadows, `remote-${e.id}`, config.movement, outfitPalette(paletteFor(e.id), e.outfit, catalog)),
+        outfit: outfitKey(e.outfit),
         name: null,
         seated: false,
         buffer: new InterpolationBuffer(),
@@ -418,6 +446,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
         tracker: new MotionTracker(),
       };
       remotes.set(e.id, r);
+    }
+    const key = outfitKey(e.outfit);
+    if (key !== r.outfit) {
+      r.outfit = key;
+      r.avatar.dispose();
+      r.avatar = new Humanoid(scene, shadows, `remote-${e.id}`, config.movement, outfitPalette(paletteFor(e.id), e.outfit, catalog));
     }
     r.buffer.push(serverMs, e);
     r.name = e.name ?? null;
@@ -429,6 +463,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
   function fixedStep(): void {
     if (!predictor || connection.state !== "connected") return;
     const sample = controls.sample();
+    // Out of breath: the server ignores sprint, so do not predict it.
+    if (!stamina.allows) sample.sprint = false;
     seq += 1;
     const input: Input = { seq, ...sample };
     if (vehiclePredictor) vehiclePredictor.applyLocal(input);
@@ -639,8 +675,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
       return { prompt, speedKmh: kmh };
     }
     const near = nearbyVehicle();
-    const verb = near?.info.ai ? "Take" : "Drive";
-    return { prompt: near ? `E — ${verb} ${modelLabel(near.info.model)}` : null, speedKmh: null };
+    if (!near) return { prompt: null, speedKmh: null };
+    const label = modelLabel(near.info.model);
+    if (near.info.ai) return { prompt: `E — Take ${label}`, speedKmh: null };
+    return { prompt: vehiclePrompt(label, near.info.owned ?? false, myVehicles.has(near.mesh.id)), speedKmh: null };
   }
 
   const onResize = () => engine.resize();
@@ -653,6 +691,14 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
       connection.send({ type: "mission", action: "decline", offer: null });
     },
     abandon: () => connection.send({ type: "mission", action: "abandon", offer: null }),
+    buy: (item, qty) => connection.send({ type: "shop", action: "buy", item, qty, vehicle: null }),
+    useItem: (item) => connection.send({ type: "shop", action: "use", item, qty: null, vehicle: null }),
+    equip: (item) => connection.send({ type: "shop", action: "equip", item, qty: null, vehicle: null }),
+    callVehicle: (vehicle) => connection.send({ type: "shop", action: "callVehicle", item: null, qty: null, vehicle }),
+    closeShop: () => {
+      hud.set({ shop: null });
+      connection.send({ type: "shop", action: "close", item: null, qty: null, vehicle: null });
+    },
     reconnect: () => connection.connect(),
     logout: () => {
       connection.close();

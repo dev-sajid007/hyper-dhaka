@@ -1,0 +1,14 @@
+[package]
+name = "game-economy"
+description = "Economy rules: item catalogue, wallets, stamina, shop placement and persistence operations"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+game-protocol.workspace = true
+rand.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

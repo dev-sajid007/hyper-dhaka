@@ -28,4 +28,12 @@ brake: boolean,
 /**
  * Turn indicator: −1 left, 0 off, 1 right.
  */
-indicator: number, };
+indicator: number, 
+/**
+ * Paint colour of an owned vehicle (index into the client's palette).
+ */
+colour?: number | null, 
+/**
+ * Owned by a player: only they can drive it.
+ */
+owned: boolean, };

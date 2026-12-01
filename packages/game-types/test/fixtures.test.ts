@@ -31,11 +31,13 @@ describe("server fixtures decode into generated types", () => {
     expect(e.velocity.z).toBeCloseTo(4);
     expect(e.vehicle).toBeNull();
     expect(e.name).toBe("rahim");
+    expect(e.outfit).toEqual({ shirt: "shirt-maroon", trousers: null });
     const v = m.entities[1]!;
     expect(v.kind).toBe("vehicle");
     expect(v.vehicle).toMatchObject({ model: "cng", driver: 5 });
     expect(v.vehicle!.speed).toBeCloseTo(3);
     expect(v.name).toBeNull();
+    expect(v.vehicle).toMatchObject({ colour: 3, owned: true });
     const n = m.entities[2]!;
     expect(n.kind).toBe("npc");
     expect(n.npc).toEqual({ look: 40123, activity: "crossing", giver: true });

@@ -4,7 +4,14 @@
 
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
-**Current milestone: M10.** There is work to do. Three people near the spawn offer jobs: walk up and press **F** to talk.
+**Current milestone: M11.** Money has somewhere to go. Every character has a wallet in taka (৳500 to start) and three shops near the spawn; press **F** to browse.
+- **Tea stall:** cha, singara, jhalmuri, fuchka and biryani restore a new stamina meter that sprinting uses up.
+- **Clothing stall:** shirts, a panjabi, trousers and a lungi that everyone sees you wearing.
+- **Vehicle dealer:** buy your own CNG, car or bus, locked to you and called to your side from the inventory (**I**).
+
+Errands now cost money up front (refunded with the pay). For signed-in players, everything is stored in PostgreSQL: balance, ledger, inventory, outfit, owned vehicles, and where you were standing (you resume there). Guests get a session-only wallet.
+
+**M10:** there is work to do. Three people near the spawn offer jobs: walk up and press **F** to talk.
 - **A shopkeeper:** parcel deliveries against the clock.
 - **The CNG-stand dispatcher:** passenger rides. Stop next to the passenger, then drive them to their destination.
 - **A neighbour:** market errands. Buy the shopping and bring it back.
@@ -52,7 +59,7 @@ Map data © OpenStreetMap contributors, ODbL: see [assets/maps/mirpur10/LICENSE.
 - a procedurally animated humanoid
 - an orbit camera with collision and zoom
 
-Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md), [M07](docs/milestones/M07.md), [M08](docs/milestones/M08.md), [M09](docs/milestones/M09.md), [M10](docs/milestones/M10.md).
+Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md), [M07](docs/milestones/M07.md), [M08](docs/milestones/M08.md), [M09](docs/milestones/M09.md), [M10](docs/milestones/M10.md), [M11](docs/milestones/M11.md).
 
 ## Requirements
 
@@ -95,7 +102,8 @@ Open http://localhost:5173, then create an account or choose **Play as guest**. 
 | Shift | sprint |
 | Space | jump (handbrake while driving) |
 | E | get into / out of a nearby vehicle; take a stopped AI vehicle |
-| F | talk to a mission giver; deliver, buy or hand over at a job's door |
+| F | talk to a mission giver or shopkeeper; deliver, buy or hand over at a job's door |
+| I | inventory: eat, wear, call your vehicle |
 | 1 / 2, Esc | accept an offer / close the dialogue |
 | Mouse wheel | zoom the camera |
 | Esc | release the mouse |
@@ -233,6 +241,7 @@ apps/game-client/        Vite + Babylon.js + React HUD
   src/traffic/           signal timing and signal heads
   src/npc/               pedestrians: interpolation, nearest-first characters, outfits
   src/mission/           waypoint beacon and screen marker
+  src/economy/           outfit colours, stamina gate, vehicle prompts
   src/network/           auth client, WebSocket transport with reconnect, config fetch, latency simulation
   src/ui/                sign-in screen, HUD, nameplates, mission dialogue / job panel / toasts
 crates/
@@ -246,10 +255,11 @@ crates/
   game-traffic/          AI traffic: lane network, car following, junction rules, lane geometry
   game-npc/              pedestrians: walk-graph routing, daily schedules, crossing rules, avoidance
   game-mission/          missions: givers, job generation from map places, per-player stages
+  game-economy/          catalogue, wallets, stamina, shop placement, persistence operations
   game-core/             ECS simulation, tick scheduler, simulation thread
   game-network/          sessions, ticket check, input admission, snapshot delivery
   game-auth/             Argon2id passwords, signed session tickets, refresh tokens, rate limits
-  game-storage/          PostgreSQL accounts and refresh tokens (SQLx)
+  game-storage/          PostgreSQL: accounts, refresh tokens, missions, characters, ledger, inventory, vehicles (SQLx)
   game-server/           Axum entrypoint, auth endpoints, configuration
   game-loadtest/         headless bot swarm
 migrations/              SQL migrations (embedded in the server binary)
