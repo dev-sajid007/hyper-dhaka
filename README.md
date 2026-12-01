@@ -1,5 +1,7 @@
 # Hyper Dhaka
 
+**English** · [বাংলা](README.bn.md)
+
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
 **Current milestone: M06.** There are drivable vehicles: a compact car and a CNG auto-rickshaw are parked near the spawns. Walk up, press **E** to drive (W/S throttle and brake, A/D steer, Space handbrake), and press **E** again to get out when slow. Driving is server-authoritative and client-predicted, with a chase camera and speedometer.
@@ -35,7 +37,7 @@ Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02]
 | pnpm | 12 (`packageManager` pinned in `package.json`) | `corepack enable` installs it |
 | Docker + Compose | optional | for `docker compose up --build` |
 
-No database or Redis is needed for M01.
+No database or Redis is needed.
 
 ## Run natively
 
@@ -155,6 +157,7 @@ apps/game-client/        Vite + Babylon.js + React HUD
   src/engine/            engine creation, graphics presets, dynamic resolution, shadows
   src/world/             scene, sky/IBL, materials, chunk streaming
   src/player/            controls, movement model, prediction, interpolation
+  src/vehicle/           driving model, vehicle prediction, vehicle meshes
   src/network/           WebSocket transport, config fetch, latency simulation
   src/ui/                HUD
 crates/
