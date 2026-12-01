@@ -11,6 +11,7 @@ game-physics.workspace = true
 game-player.workspace = true
 game-vehicle.workspace = true
 game-traffic.workspace = true
+game-npc.workspace = true
 rand.workspace = true
 bevy_ecs.workspace = true
 tokio = { workspace = true, features = ["sync"] }

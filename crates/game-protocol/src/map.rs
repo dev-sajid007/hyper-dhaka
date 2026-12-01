@@ -12,7 +12,9 @@ use crate::{Vec3, VehicleSpawn};
 /// distant-LOD render mesh per chunk.
 /// v3 (M08): a traffic lane graph (`MapManifest.traffic`) and parking
 /// spots kept clear of the lanes.
-pub const MAP_FORMAT_VERSION: u32 = 3;
+/// v4 (M09): a pedestrian walk graph with points of interest
+/// (`MapManifest.walk`).
+pub const MAP_FORMAT_VERSION: u32 = 4;
 
 /// Vertical extrusion of a simple polygon footprint (no holes). Used for
 /// buildings, pillars and raised islands. Coordinates are local metres:
@@ -104,6 +106,10 @@ pub struct MapManifest {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub traffic: Option<String>,
+    /// Content-hashed pedestrian walk graph file (`WalkGraph`), if any.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub walk: Option<String>,
     pub chunks: Vec<ChunkEntry>,
 }
 

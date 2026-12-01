@@ -36,6 +36,9 @@ describe("server fixtures decode into generated types", () => {
     expect(v.vehicle).toMatchObject({ model: "cng", driver: 5 });
     expect(v.vehicle!.speed).toBeCloseTo(3);
     expect(v.name).toBeNull();
+    const n = m.entities[2]!;
+    expect(n.kind).toBe("npc");
+    expect(n.npc).toEqual({ look: 40123, activity: "crossing" });
   });
 
   it("error and pong", () => {

@@ -12,6 +12,7 @@ mod codec;
 mod config;
 mod map;
 mod messages;
+mod npc;
 mod traffic;
 mod validate;
 mod vehicle;
@@ -24,6 +25,7 @@ pub use map::{
     MAP_FORMAT_VERSION,
 };
 pub use messages::*;
+pub use npc::{GameClock, NpcActivity, NpcInfo, Poi, PoiKind, WalkEdge, WalkGraph, WalkKind, DAY_MINUTES};
 pub use traffic::{
     JunctionControl, SignalHead, SignalLight, SignalPlan, TrafficJunction, TrafficLane, TrafficNetwork, Turn,
 };
@@ -42,7 +44,9 @@ pub use vehicle::{VehicleInfo, VehicleModel, VehicleSpawn, VehicleSpec};
 /// `Welcome.name`/`guest`, `EntityState.name`, interest-filtered snapshots.
 /// v6 (M08): AI traffic (`VehicleInfo.ai`/`brake`/`indicator`), the bus
 /// model, and signal timing derived from the snapshot tick.
-pub const PROTOCOL_VERSION: u16 = 6;
+/// v7 (M09): NPC pedestrians (`EntityKind::Npc`, `EntityState.npc`) and the
+/// game clock (`PublicConfig.clock`).
+pub const PROTOCOL_VERSION: u16 = 7;
 
 /// Maximum accepted size of a single client→server message, in bytes.
 pub const MAX_CLIENT_MESSAGE_BYTES: usize = 4096;

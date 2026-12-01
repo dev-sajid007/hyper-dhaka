@@ -375,3 +375,23 @@ async fn ai_traffic_drives_past_players() {
     assert!(moved, "traffic moves");
     srv.stop().await;
 }
+
+#[tokio::test]
+async fn pedestrians_and_the_clock_reach_clients() {
+    let srv = TestServer::start_with(WorldChoice::Map("mirpur10".into())).await;
+    let body = reqwest::get(srv.http("/api/v1/config")).await.unwrap().text().await.unwrap();
+    let cfg: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(cfg["clock"]["dayLengthMs"], 48 * 60 * 1000);
+    assert_eq!(cfg["clock"]["startMinute"], 8 * 60);
+    let (mut ws, _) = handshake(&srv.ws_url()).await;
+    let mut saw = false;
+    for _ in 0..40 {
+        let s = next_snapshot(&mut ws).await;
+        if s.entities.iter().any(|e| e.kind == EntityKind::Npc && e.npc.is_some()) {
+            saw = true;
+            break;
+        }
+    }
+    assert!(saw, "pedestrians near the spawn at 08:00");
+    srv.stop().await;
+}

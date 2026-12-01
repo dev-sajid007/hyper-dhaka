@@ -77,6 +77,7 @@ mod tests {
             vehicle: None,
             seat: None,
             name: None,
+            npc: None,
         }
     }
 

@@ -14,6 +14,10 @@ export interface HudState {
   rttMs: number | null;
   renderer: string;
   players: number;
+  /** Pedestrians within interest range. */
+  npcs: number;
+  /** Game time of day, HH:MM. */
+  clock: string | null;
   pointerLocked: boolean;
   lagMs: number;
   correctionM: number;
@@ -41,6 +45,8 @@ export class HudStore {
     rttMs: null,
     renderer: "…",
     players: 0,
+    npcs: 0,
+    clock: null,
     pointerLocked: false,
     lagMs: 0,
     correctionM: 0,

@@ -33,6 +33,11 @@ pub struct SimConfig {
     pub traffic: Option<Arc<game_protocol::TrafficNetwork>>,
     /// AI vehicles to keep on the roads (0 disables traffic).
     pub traffic_vehicles: usize,
+    /// Pedestrian walk graph, if the map has one.
+    pub walk: Option<Arc<game_protocol::WalkGraph>>,
+    /// Most pedestrians outdoors at once (0 disables NPCs).
+    pub npcs: usize,
+    pub clock: game_protocol::GameClock,
 }
 
 impl Default for SimConfig {
@@ -47,6 +52,9 @@ impl Default for SimConfig {
             interest_radius: 160.0,
             traffic: None,
             traffic_vehicles: 40,
+            walk: None,
+            npcs: 120,
+            clock: game_protocol::GameClock { day_length_ms: 48 * 60 * 1000, start_minute: 8 * 60 },
         }
     }
 }
@@ -81,6 +89,8 @@ pub struct Metrics {
     pub broadcasts: AtomicU64,
     /// AI vehicles on the roads.
     pub traffic_vehicles: AtomicU64,
+    /// Pedestrians outdoors.
+    pub npcs: AtomicU64,
 }
 
 /// Why the simulation disconnected a client.
@@ -201,11 +211,19 @@ pub fn spawn_simulation(
     let shutdown = Arc::new(AtomicBool::new(false));
     let metrics = Arc::new(Metrics::default());
     let mut sim = Simulation::new(world, movement, config.tick_hz);
+    sim.set_clock(config.clock);
     if let (Some(net), n) = (&config.traffic, config.traffic_vehicles) {
         if n > 0 {
             sim.enable_traffic(net, n, 0x4d49_5250)
                 .map_err(|e| std::io::Error::other(format!("traffic network: {e}")))?;
             tracing::info!(vehicles = sim.traffic_count(), lanes = net.lanes.len(), "traffic started");
+        }
+    }
+    if let (Some(walk), n) = (&config.walk, config.npcs) {
+        if n > 0 {
+            sim.enable_npcs(walk, config.traffic.as_deref(), n, 0x4e50_4353)
+                .map_err(|e| std::io::Error::other(format!("walk graph: {e}")))?;
+            tracing::info!(outdoors = sim.npc_count(), places = walk.pois.len(), "pedestrians started");
         }
     }
 
@@ -292,6 +310,7 @@ impl Loop {
             }
             self.metrics.tick.store(u64::from(self.sim.tick()), Ordering::Relaxed);
             self.metrics.traffic_vehicles.store(self.sim.traffic_count() as u64, Ordering::Relaxed);
+            self.metrics.npcs.store(self.sim.npc_count() as u64, Ordering::Relaxed);
             if adv.snapshot {
                 let t0 = Instant::now();
                 self.broadcast();

@@ -34,6 +34,12 @@ pub struct ServerConfig {
     pub metrics: bool,
     /// AI vehicles kept on the roads of maps with a lane graph.
     pub traffic_vehicles: usize,
+    /// Most pedestrians outdoors at once on maps with a walk graph.
+    pub npcs: usize,
+    /// Real minutes per game day.
+    pub day_minutes: u32,
+    /// Game time (minute of day) when the server starts.
+    pub clock_start_minute: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +105,9 @@ impl Default for ServerConfig {
             interest_radius: 160.0,
             metrics: true,
             traffic_vehicles: 40,
+            npcs: 120,
+            day_minutes: 48,
+            clock_start_minute: 8 * 60,
         }
     }
 }
@@ -167,6 +176,22 @@ impl ServerConfig {
         }
         if let Some(v) = get("GAME_TRAFFIC_VEHICLES") {
             c.traffic_vehicles = parse_num("GAME_TRAFFIC_VEHICLES", &v, 0, 500)? as usize;
+        }
+        if let Some(v) = get("GAME_NPCS") {
+            c.npcs = parse_num("GAME_NPCS", &v, 0, 1000)? as usize;
+        }
+        if let Some(v) = get("GAME_DAY_MINUTES") {
+            c.day_minutes = parse_num("GAME_DAY_MINUTES", &v, 1, 1440)? as u32;
+        }
+        if let Some(v) = get("GAME_CLOCK_START") {
+            let bad =
+                || ConfigError::Parse { var: "GAME_CLOCK_START", value: v.clone(), reason: "expected HH:MM".into() };
+            let (h, m) = v.trim().split_once(':').ok_or_else(bad)?;
+            let (h, m): (u16, u16) = (h.parse().map_err(|_| bad())?, m.parse().map_err(|_| bad())?);
+            if h > 23 || m > 59 {
+                return Err(bad());
+            }
+            c.clock_start_minute = h * 60 + m;
         }
         if let Some(v) = get("GAME_INTEREST_RADIUS") {
             c.interest_radius = parse_num("GAME_INTEREST_RADIUS", &v, 20, 5000)? as f32;
@@ -308,6 +333,11 @@ mod tests {
         assert!(matches!(from(&[("GAME_INTEREST_RADIUS", "5")]), Err(ConfigError::Range { .. })));
         assert!(matches!(from(&[("GAME_TRAFFIC_VEHICLES", "900")]), Err(ConfigError::Range { .. })));
         assert_eq!(from(&[("GAME_TRAFFIC_VEHICLES", "0")]).unwrap().traffic_vehicles, 0);
+        assert_eq!(from(&[("GAME_CLOCK_START", "18:30")]).unwrap().clock_start_minute, 18 * 60 + 30);
+        for bad in ["25:00", "7", "ab:cd", "12:60"] {
+            assert!(matches!(from(&[("GAME_CLOCK_START", bad)]), Err(ConfigError::Parse { .. })), "{bad}");
+        }
+        assert!(matches!(from(&[("GAME_DAY_MINUTES", "0")]), Err(ConfigError::Range { .. })));
     }
 
     #[test]

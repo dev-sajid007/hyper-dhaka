@@ -795,6 +795,7 @@ name = "game-core"
 version = "0.1.0"
 dependencies = [
  "bevy_ecs",
+ "game-npc",
  "game-physics",
  "game-player",
  "game-protocol",
@@ -842,6 +843,15 @@ dependencies = [
  "game-protocol",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "game-npc"
+version = "0.1.0"
+dependencies = [
+ "game-protocol",
+ "rand 0.8.8",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -935,6 +945,7 @@ name = "game-world"
 version = "0.1.0"
 dependencies = [
  "game-protocol",
+ "serde",
  "serde_json",
  "sha2",
  "thiserror 2.0.21",

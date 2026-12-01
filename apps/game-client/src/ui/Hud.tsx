@@ -36,8 +36,12 @@ export function Hud({ store }: { store: HudStore }) {
           <dd>{s.serverTick ?? "—"}</dd>
           <dt>RTT</dt>
           <dd>{s.rttMs === null ? "—" : `${s.rttMs.toFixed(0)} ms`}</dd>
+          <dt>Time</dt>
+          <dd>{s.clock ?? "—"}</dd>
           <dt>Players</dt>
           <dd>{s.players}</dd>
+          <dt>People</dt>
+          <dd>{s.npcs}</dd>
           <dt>Renderer</dt>
           <dd>{s.renderer}</dd>
           <dt>Render</dt>

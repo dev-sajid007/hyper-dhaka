@@ -75,6 +75,10 @@ pub struct Stats {
     pub roundabouts: usize,
     pub give_way: usize,
     pub blocked_roads: usize,
+    pub walk_nodes: usize,
+    pub walk_pois: usize,
+    /// Marked, signal and informal crossings.
+    pub walk_crossings: [usize; 3],
     pub skipped_ways: usize,
     /// Self-intersecting footprints replaced by their convex hull.
     pub repaired: usize,
@@ -87,6 +91,7 @@ pub struct District {
     pub spawns: Vec<Vec3>,
     pub vehicles: Vec<VehicleSpawn>,
     pub traffic: game_protocol::TrafficNetwork,
+    pub walk: game_protocol::WalkGraph,
     pub stats: Stats,
 }
 
@@ -172,7 +177,7 @@ fn road_class(w: &Way) -> Option<(RoadClass, f64)> {
 }
 
 /// Uniform grid over segments for clearance queries.
-struct SegGrid {
+pub(crate) struct SegGrid {
     cell: f64,
     cells: HashMap<(i64, i64), Vec<usize>>,
     segs: Vec<(P2, P2, f64, usize)>,
@@ -203,7 +208,7 @@ impl SegGrid {
     }
 
     /// Smallest (distance − half width) to any segment not owned by `skip`.
-    fn clearance(&self, p: P2, skip: Option<usize>) -> f64 {
+    pub(crate) fn clearance(&self, p: P2, skip: Option<usize>) -> f64 {
         self.cells
             .get(&self.key(p))
             .into_iter()
@@ -216,7 +221,7 @@ impl SegGrid {
 }
 
 /// Grid over polygons for containment / proximity queries.
-struct PolyGrid {
+pub(crate) struct PolyGrid {
     cell: f64,
     cells: HashMap<(i64, i64), Vec<usize>>,
     polys: Vec<Vec<P2>>,
@@ -243,7 +248,7 @@ impl PolyGrid {
     }
 
     /// Distance to the nearest polygon (0 when inside one).
-    fn distance(&self, p: P2) -> f64 {
+    pub(crate) fn distance(&self, p: P2) -> f64 {
         let key = ((p[0] / self.cell).floor() as i64, (p[1] / self.cell).floor() as i64);
         self.cells
             .get(&key)
@@ -374,6 +379,28 @@ pub fn generate(osm: &OsmData, spec: &Spec) -> Result<District, GenError> {
         .map(|l| l.points.iter().map(|p| [f64::from(p[0]), f64::from(p[1])]).collect())
         .collect();
     let vehicles = parking_spots(&roads, &obstacle_grid, &islands, &junctions, &spawns, &lane_lines);
+    // Pedestrians: anything taller than a kerb blocks walking.
+    let walk_solids = crate::lanes::Solids::new(
+        g.prisms
+            .iter()
+            .filter(|p| p.top > 0.1 && p.base < 1.8)
+            .map(|p| p.footprint.iter().map(|q| [f64::from(q[0]), f64::from(q[1])]).collect())
+            .collect(),
+        0.3,
+    );
+    let walk = crate::walk::build(
+        g.osm,
+        &g.frame,
+        &roads,
+        &road_grid,
+        &building_grid,
+        &walk_solids,
+        &lanes.network,
+        spec.half_extent,
+    );
+    g.stats.walk_nodes = walk.graph.nodes.len();
+    g.stats.walk_pois = walk.graph.pois.len();
+    g.stats.walk_crossings = walk.crossings;
     Ok(District {
         frame: g.frame,
         mesh: g.mesh,
@@ -381,6 +408,7 @@ pub fn generate(osm: &OsmData, spec: &Spec) -> Result<District, GenError> {
         spawns,
         vehicles,
         traffic: lanes.network,
+        walk: walk.graph,
         stats: g.stats,
     })
 }

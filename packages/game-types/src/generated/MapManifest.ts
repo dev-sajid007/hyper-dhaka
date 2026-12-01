@@ -24,4 +24,8 @@ vehicles: Array<VehicleSpawn>,
 /**
  * Content-hashed traffic network file (`TrafficNetwork`), if any.
  */
-traffic?: string | null, chunks: Array<ChunkEntry>, };
+traffic?: string | null, 
+/**
+ * Content-hashed pedestrian walk graph file (`WalkGraph`), if any.
+ */
+walk?: string | null, chunks: Array<ChunkEntry>, };

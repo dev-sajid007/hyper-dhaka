@@ -71,6 +71,7 @@ impl Server {
         config.validate()?;
         let movement = game_player::default_movement();
         let mut traffic = None;
+        let mut walk = None;
         let (world, map_dir) = match &config.world {
             WorldChoice::TestYard => (game_world::test_map(), None),
             WorldChoice::Map(name) => {
@@ -84,6 +85,7 @@ impl Server {
                     "loaded map"
                 );
                 traffic = map.traffic.clone().map(Arc::new);
+                walk = map.walk.clone().map(Arc::new);
                 (map.world_config(&format!("/maps/{name}")), Some((name.clone(), dir)))
             }
         };
@@ -134,10 +136,20 @@ impl Server {
             interest_radius: config.interest_radius,
             traffic,
             traffic_vehicles: config.traffic_vehicles,
+            walk,
+            npcs: config.npcs,
+            clock: game_protocol::GameClock {
+                day_length_ms: config.day_minutes * 60 * 1000,
+                start_minute: config.clock_start_minute,
+            },
             ..SimConfig::default()
         };
         let (sim, sim_thread) = spawn_simulation(&world, movement.clone(), sim_config)?;
 
+        let clock = game_protocol::GameClock {
+            day_length_ms: config.day_minutes * 60 * 1000,
+            start_minute: config.clock_start_minute,
+        };
         let public = PublicConfig {
             protocol_version: PROTOCOL_VERSION,
             tick_rate: config.tick_hz as u16,
@@ -147,6 +159,7 @@ impl Server {
             movement,
             vehicles: game_vehicle::all_specs(),
             auth: AuthConfig { accounts: auth.accounts(), guests: auth.guests() },
+            clock,
             world,
         };
         let state = AppState {
@@ -250,6 +263,7 @@ async fn metrics_text(State(s): State<AppState>) -> Response {
         ("hd_sessions_replaced_total", "counter", load(&m.sessions_replaced)),
         ("hd_auth_rejected_total", "counter", load(&m.auth_rejected)),
         ("hd_traffic_vehicles", "gauge", load(&m.traffic_vehicles)),
+        ("hd_npcs", "gauge", load(&m.npcs)),
     ];
     let mut out = String::new();
     for (name, kind, v) in rows {

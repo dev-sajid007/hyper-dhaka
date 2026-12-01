@@ -21,6 +21,7 @@ pub struct CharacterMove {
 const GROUP_STATIC: Group = Group::GROUP_1;
 const GROUP_PLAYER: Group = Group::GROUP_2;
 const GROUP_VEHICLE: Group = Group::GROUP_3;
+const GROUP_NPC: Group = Group::GROUP_4;
 
 /// A vehicle body: a horizontal capsule along its facing axis.
 #[derive(Debug, Clone, Copy)]
@@ -57,6 +58,7 @@ pub struct PhysicsWorld {
     offset: f32,
     players: HashMap<u32, ColliderHandle>,
     vehicles: HashMap<u32, VehicleBody>,
+    npcs: HashMap<u32, ColliderHandle>,
     solids: Vec<Solid>,
 }
 
@@ -158,6 +160,7 @@ impl PhysicsWorld {
             offset,
             players: HashMap::new(),
             vehicles: HashMap::new(),
+            npcs: HashMap::new(),
             solids,
         }
     }
@@ -190,6 +193,61 @@ impl PhysicsWorld {
             self.colliders.remove(h, &mut IslandManager::new(), &mut self.bodies, false);
             self.query.update_incremental(&self.colliders, &[], &[h], true);
         }
+    }
+
+    // ---- pedestrians (NPCs) --------------------------------------------------
+
+    /// Add an NPC body (same cylinder as a player). The query structure is
+    /// refreshed by [`Self::set_npc_positions`].
+    pub fn add_npc(&mut self, id: u32, feet: Vec3) {
+        self.remove_npc(id);
+        let c = ColliderBuilder::new(SharedShape::new(self.body))
+            .position(self.center(feet))
+            .collision_groups(InteractionGroups::new(GROUP_NPC, Group::ALL))
+            .build();
+        let h = self.colliders.insert(c);
+        self.npcs.insert(id, h);
+    }
+
+    pub fn remove_npc(&mut self, id: u32) {
+        if let Some(h) = self.npcs.remove(&id) {
+            self.colliders.remove(h, &mut IslandManager::new(), &mut self.bodies, false);
+            self.query.update_incremental(&self.colliders, &[], &[h], false);
+        }
+    }
+
+    /// Would NPC `id` at `feet` touch a player or a vehicle? (Other NPCs
+    /// and static geometry are the crowd model's business.)
+    pub fn npc_clear(&self, id: u32, feet: Vec3) -> bool {
+        let own = self.npcs.get(&id).copied();
+        let pred = |h: ColliderHandle, _: &Collider| Some(h) != own;
+        let filter = QueryFilter::default()
+            .groups(InteractionGroups::new(Group::ALL, GROUP_PLAYER | GROUP_VEHICLE))
+            .predicate(&pred);
+        self.query
+            .intersection_with_shape(&self.bodies, &self.colliders, &self.center(feet), &self.body, filter)
+            .is_none()
+    }
+
+    /// Move NPC bodies and rebuild the query structure once.
+    pub fn set_npc_positions(&mut self, moves: &[(u32, Vec3)]) {
+        for &(id, feet) in moves {
+            let Some(&h) = self.npcs.get(&id) else { continue };
+            let pos = self.center(feet);
+            if let Some(c) = self.colliders.get_mut(h) {
+                c.set_position(pos);
+            }
+        }
+        self.query.update(&self.colliders);
+    }
+
+    /// Rebuild the query structure after bulk moves.
+    pub fn rebuild_queries(&mut self) {
+        self.query.update(&self.colliders);
+    }
+
+    pub fn npc_count(&self) -> usize {
+        self.npcs.len()
     }
 
     // ---- vehicles -------------------------------------------------------
@@ -230,22 +288,16 @@ impl PhysicsWorld {
         self.query.update_incremental(&self.colliders, &[v.handle], &[], true);
     }
 
-    /// Move many vehicles at once with a single acceleration-structure
-    /// update (per-vehicle refits are costly and degrade the tree).
+    /// Move many vehicles at once. The acceleration structure is rebuilt by
+    /// the next [`Self::set_npc_positions`] / [`Self::rebuild_queries`]
+    /// (per-vehicle refits are costly and degrade the tree).
     pub fn set_vehicle_poses(&mut self, poses: &[(u32, Vec3, f32)]) {
-        let mut moved = Vec::with_capacity(poses.len());
         for &(id, pos, yaw) in poses {
             let Some(v) = self.vehicles.get(&id).copied() else { continue };
             let iso = self.vehicle_pose(v.radius, pos, yaw);
             if let Some(c) = self.colliders.get_mut(v.handle) {
                 c.set_position(iso);
-                moved.push(v.handle);
             }
-        }
-        if !moved.is_empty() {
-            // Many leaves moved: rebuild rather than patch (repeated
-            // incremental refits of the same leaves degrade the tree).
-            self.query.update(&self.colliders);
         }
     }
 
@@ -288,7 +340,7 @@ impl PhysicsWorld {
             ignore.iter().filter_map(|i| self.vehicles.get(i).map(|b| b.handle)).chain([v.handle]).collect();
         let pred = |h: ColliderHandle, _: &Collider| !skip.contains(&h);
         let filter = QueryFilter::default()
-            .groups(InteractionGroups::new(Group::ALL, GROUP_PLAYER | GROUP_VEHICLE))
+            .groups(InteractionGroups::new(Group::ALL, GROUP_PLAYER | GROUP_VEHICLE | GROUP_NPC))
             .predicate(&pred);
         self.query.intersection_with_shape(&self.bodies, &self.colliders, &iso, &v.shape, filter).is_none()
     }

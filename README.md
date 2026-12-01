@@ -4,7 +4,13 @@
 
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
-**Current milestone: M08.** The streets have traffic:
+**Current milestone: M09.** The district has people:
+- **Daily routines:** several hundred residents keep routines on a shared game clock (one game day = 48 real minutes, shown on the HUD). Commuters go to work, students to school, shopkeepers open up, worshippers walk to the mosque at prayer times, and others run errands.
+- **Navigation:** people walk a pedestrian graph generated from the map: sidewalks, footways and the middle of narrow lanes. They cross at zebra crossings, at the signal-controlled crossing in its pedestrian phase, or (about one in five) mid-block when traffic leaves a gap.
+- **Reactions:** they keep apart from each other, step around players and get out of the way of vehicles. AI drivers brake for them.
+- **Who is outdoors:** only people outdoors are simulated entities, so the streets are busiest at rush hour.
+
+**M08:** the streets have traffic:
 - **AI vehicles:** about 40 cars, CNGs and buses drive a left-hand-traffic lane graph generated from OpenStreetMap.
 - **Junctions:** traffic stops at signalised stop lines (lights timed from the server tick, identical on every client), gives way at the Mirpur-10 roundabout and at minor junctions, and keeps junctions clear.
 - **Players:** AI drivers brake for players and their vehicles. Walk up to a stopped AI vehicle and press **E** to take it.
@@ -39,7 +45,7 @@ Map data © OpenStreetMap contributors, ODbL: see [assets/maps/mirpur10/LICENSE.
 - a procedurally animated humanoid
 - an orbit camera with collision and zoom
 
-Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md), [M07](docs/milestones/M07.md), [M08](docs/milestones/M08.md).
+Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md), [M05](docs/milestones/M05.md), [M06](docs/milestones/M06.md), [M07](docs/milestones/M07.md), [M08](docs/milestones/M08.md), [M09](docs/milestones/M09.md).
 
 ## Requirements
 
@@ -125,6 +131,9 @@ Copy `.env.example` to `.env`, or export the variables before running. The serve
 | `GAME_TRUST_PROXY` | `false` | take the client IP for rate limits from `X-Forwarded-For` (behind a reverse proxy only) |
 | `GAME_INTEREST_RADIUS` | `160` | metres around a player whose entities are sent to it (20–5000) |
 | `GAME_TRAFFIC_VEHICLES` | `40` | AI vehicles kept on the roads of maps with a lane graph (0–500; 0 disables traffic) |
+| `GAME_NPCS` | `120` | most pedestrians outdoors at once on maps with a walk graph (0–1000; 0 disables them); 5 residents per slot |
+| `GAME_DAY_MINUTES` | `48` | real minutes per game day (1–1440) |
+| `GAME_CLOCK_START` | `08:00` | game time of day when the server starts (`HH:MM`) |
 | `GAME_METRICS` | `true` (dev) / `false` (prod) | serve `/metrics` |
 | `RUST_LOG` | `info` | tracing filter |
 | `VITE_WS_URL` | `ws://localhost:8080/ws` | client WebSocket URL; the HTTP API base is derived from it |
@@ -166,6 +175,7 @@ The importer reads only the pinned extract `assets/maps/mirpur10/source/overpass
 - per-chunk `*.glb` render meshes
 - per-chunk `*.collision.json` prisms
 - `traffic.<hash>.json`, the lane graph: lanes, junction connectors, conflicts, give-way priority and signal plans
+- `walk.<hash>.json`, the pedestrian graph: sidewalks, shoulders, footways, marked, signal and informal crossings, and the doors of homes, workplaces, shops, schools, places of worship and transit stops
 
 `cargo test` fails if the committed build is stale.
 
@@ -212,17 +222,19 @@ apps/game-client/        Vite + Babylon.js + React HUD
   src/player/            controls, movement model, prediction, interpolation
   src/vehicle/           driving model, vehicle prediction, vehicle meshes (car, CNG, bus, lights)
   src/traffic/           signal timing and signal heads
+  src/npc/               pedestrians: interpolation, nearest-first characters, outfits
   src/network/           auth client, WebSocket transport with reconnect, config fetch, latency simulation
   src/ui/                sign-in screen, HUD, nameplates
 crates/
   game-protocol/         wire contracts, codec, validation, ts-rs export
   game-world/            test map, map loading/validation, polygon geometry
-  game-gis/              OSM importer (UTM projection, procedural district, lane graph, GLB/chunk export)
+  game-gis/              OSM importer (UTM projection, procedural district, lane and walk graphs, GLB/chunk export)
   game-assets/           procedural PBR textures and HDR sky for the client
   game-physics/          Rapier colliders and character controller
   game-player/           movement rules
   game-vehicle/          vehicle specs and driving model
   game-traffic/          AI traffic: lane network, car following, junction rules, lane geometry
+  game-npc/              pedestrians: walk-graph routing, daily schedules, crossing rules, avoidance
   game-core/             ECS simulation, tick scheduler, simulation thread
   game-network/          sessions, ticket check, input admission, snapshot delivery
   game-auth/             Argon2id passwords, signed session tickets, refresh tokens, rate limits

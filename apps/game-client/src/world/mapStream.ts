@@ -7,7 +7,7 @@ import { LoadAssetContainerAsync, type AbstractMesh, type AssetContainer, type M
 import type { ChunkCollision, ChunkEntry, MapManifest, MapRef, TrafficNetwork } from "@hyper-dhaka/game-types";
 import { toCollisionPrism, type CollisionPrism } from "../player/movement";
 
-export const MAP_FORMAT_VERSION = 3;
+export const MAP_FORMAT_VERSION = 4;
 /** Extra distance before unloading or downgrading, to avoid thrashing (m). */
 export const HYSTERESIS = 40;
 const MAX_CONCURRENT = 2;
@@ -28,6 +28,7 @@ export function validateManifest(m: unknown): MapManifest {
   if (typeof o.halfExtent !== "number" || !(o.halfExtent > 0)) fail("half extent");
   if (typeof o.attribution !== "string" || !o.attribution) fail("attribution");
   if (o.traffic != null && (typeof o.traffic !== "string" || !SAFE_NAME.test(o.traffic))) fail("traffic file name");
+  if (o.walk != null && (typeof o.walk !== "string" || !SAFE_NAME.test(o.walk))) fail("walk file name");
   if (!Array.isArray(o.chunks)) return fail("chunks");
   for (const c of o.chunks) {
     if (!Number.isInteger(c.x) || !Number.isInteger(c.z)) fail("chunk coordinates");

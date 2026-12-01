@@ -26,6 +26,8 @@ export interface GraphicsPreset {
   minScaling: number;
   maxScaling: number;
   anisotropy: number;
+  /** Most pedestrians drawn as full characters (nearest first). */
+  npcAvatars: number;
 }
 
 export const PRESETS: Record<PresetName, GraphicsPreset> = {
@@ -44,6 +46,7 @@ export const PRESETS: Record<PresetName, GraphicsPreset> = {
     minScaling: 1.25,
     maxScaling: 2,
     anisotropy: 1,
+    npcAvatars: 12,
   },
   medium: {
     name: "medium",
@@ -60,6 +63,7 @@ export const PRESETS: Record<PresetName, GraphicsPreset> = {
     minScaling: 1,
     maxScaling: 1.75,
     anisotropy: 4,
+    npcAvatars: 24,
   },
   high: {
     name: "high",
@@ -76,6 +80,7 @@ export const PRESETS: Record<PresetName, GraphicsPreset> = {
     minScaling: 1,
     maxScaling: 1.5,
     anisotropy: 8,
+    npcAvatars: 40,
   },
   ultra: {
     name: "ultra",
@@ -92,6 +97,7 @@ export const PRESETS: Record<PresetName, GraphicsPreset> = {
     minScaling: 1,
     maxScaling: 1.25,
     anisotropy: 16,
+    npcAvatars: 64,
   },
 };
 

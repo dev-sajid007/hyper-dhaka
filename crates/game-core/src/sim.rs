@@ -2,12 +2,14 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
+use game_npc::{Crowd, CrowdParams, VehicleSeen, WalkNet};
 use game_physics::PhysicsWorld;
 use game_player::{check_step, step_player_body, PlayerKinematics, Violation};
 use game_protocol::{
     EntityId, EntityKind, EntityState, Input, MovementConfig, PlayerId, Vec3, VehicleInfo, VehicleModel, VehicleSpec,
     WorldConfig,
 };
+use game_protocol::{GameClock, NpcInfo, Quat, WalkGraph};
 use game_traffic::{CarSpec, Network, NetworkError, Obstacle, Traffic};
 use game_vehicle::{capsule, drive, settle, Controls, VehicleKinematics};
 use rand::Rng;
@@ -82,6 +84,15 @@ impl Vehicle {
     fn new(spec: VehicleSpec, kin: VehicleKinematics) -> Self {
         Self { spec, kin, last_safe: kin, driver: None, ai: None, brake: false, indicator: 0, abandoned: None }
     }
+}
+
+/// A pedestrian (only while outdoors).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct Npc {
+    pub info: NpcInfo,
+    pub position: Vec3,
+    pub facing: f32,
+    pub velocity: Vec3,
 }
 
 /// AI cars taken over by a player this tick (traffic keys).
@@ -327,6 +338,14 @@ pub struct Simulation {
     tick_hz: u32,
     vehicles: HashMap<EntityId, Entity>,
     traffic: Option<TrafficSim>,
+    clock: GameClock,
+    crowd: Option<CrowdSim>,
+}
+
+struct CrowdSim {
+    crowd: Crowd,
+    /// Walker key → (entity id, ECS entity).
+    npcs: HashMap<u64, (EntityId, Entity)>,
 }
 
 struct TrafficSim {
@@ -359,6 +378,8 @@ impl Simulation {
             tick_hz,
             vehicles: HashMap::new(),
             traffic: None,
+            clock: GameClock { day_length_ms: 48 * 60 * 1000, start_minute: 8 * 60 },
+            crowd: None,
         };
         for v in &world_cfg.vehicles {
             sim.spawn_vehicle(game_vehicle::spec(v.model), v.position, v.yaw);
@@ -410,6 +431,155 @@ impl Simulation {
         let Some(ts) = self.traffic.as_mut() else { return Vec::new() };
         let keys: Vec<u64> = ts.traffic.cars().iter().filter(|c| c.waiting > secs).map(|c| c.key).collect();
         keys.into_iter().map(|k| ts.traffic.explain(k, t_ms)).collect()
+    }
+
+    /// Set the game clock (before enabling NPCs).
+    pub fn set_clock(&mut self, clock: GameClock) {
+        self.clock = clock;
+    }
+
+    pub fn clock(&self) -> GameClock {
+        self.clock
+    }
+
+    fn now_ms(&self) -> u64 {
+        u64::from(self.tick) * 1000 / u64::from(self.tick_hz)
+    }
+
+    /// Start pedestrians on `walk` with at most `cap` outdoors at once.
+    pub fn enable_npcs(
+        &mut self,
+        walk: &WalkGraph,
+        traffic: Option<&game_protocol::TrafficNetwork>,
+        cap: usize,
+        seed: u64,
+    ) -> Result<(), game_npc::NetError> {
+        let net = Arc::new(WalkNet::new(walk)?);
+        let params = CrowdParams { cap, residents: cap * 5, ..CrowdParams::default() };
+        let now = self.clock.game_minutes(self.now_ms());
+        let crowd = Crowd::new(net, traffic, params, seed, now);
+        self.crowd = Some(CrowdSim { crowd, npcs: HashMap::new() });
+        // People already on their way at start-up.
+        let initial: Vec<(u64, [f32; 2])> =
+            self.crowd.as_ref().unwrap().crowd.positions().iter().map(|(k, p, _)| (*k, *p)).collect();
+        let looks = self.crowd.as_ref().unwrap().crowd.looks();
+        for (key, p) in initial {
+            let look = looks.get(&key).copied().unwrap_or(0);
+            self.spawn_npc(key, look, p);
+        }
+        let moves = self.npc_moves();
+        self.world.resource_mut::<Physics>().0.set_npc_positions(&moves);
+        Ok(())
+    }
+
+    pub fn npc_count(&self) -> usize {
+        self.crowd.as_ref().map_or(0, |c| c.npcs.len())
+    }
+
+    fn spawn_npc(&mut self, key: u64, look: u32, p: [f32; 2]) -> bool {
+        let pos = Vec3::new(p[0], 0.0, p[1]);
+        let id = self.next_entity;
+        {
+            let physics = &mut self.world.resource_mut::<Physics>().0;
+            physics.add_npc(id, pos);
+            if !physics.npc_clear(id, pos) {
+                physics.remove_npc(id);
+                return false;
+            }
+        }
+        self.next_entity += 1;
+        let info = NpcInfo { look, activity: game_protocol::NpcActivity::Walking };
+        let e = self.world.spawn((NetId(id), Npc { info, position: pos, facing: 0.0, velocity: Vec3::ZERO })).id();
+        if let Some(c) = self.crowd.as_mut() {
+            c.npcs.insert(key, (id, e));
+        }
+        true
+    }
+
+    fn npc_moves(&mut self) -> Vec<(u32, Vec3)> {
+        self.world.query::<(&NetId, &Npc)>().iter(&self.world).map(|(id, n)| (id.0, n.position)).collect()
+    }
+
+    fn step_npcs(&mut self) {
+        let Some(mut cs) = self.crowd.take() else { return };
+        let dt = self.world.resource::<FixedDt>().0;
+        let t_ms = self.now_ms();
+        let now = self.clock.game_minutes(t_ms);
+        let players: Vec<[f32; 2]> = self
+            .world
+            .query::<(&Kinematics, &Seat)>()
+            .iter(&self.world)
+            .filter(|(_, s)| s.0.is_none())
+            .map(|(k, _)| [k.0.position.x, k.0.position.z])
+            .collect();
+        let vehicles: Vec<VehicleSeen> = self
+            .world
+            .query::<&Vehicle>()
+            .iter(&self.world)
+            .map(|v| {
+                let vel = v.kin.velocity();
+                VehicleSeen {
+                    x: v.kin.position.x,
+                    z: v.kin.position.z,
+                    vx: vel.x,
+                    vz: vel.z,
+                    yaw: v.kin.yaw,
+                    half_len: v.spec.length / 2.0,
+                    half_width: v.spec.width / 2.0,
+                }
+            })
+            .collect();
+        let out = cs.crowd.step(dt, now, t_ms, &players, &vehicles);
+        self.crowd = Some(cs);
+        // Exact clearance against players and vehicles as they are now (the
+        // physics query structure is only rebuilt at the end of the tick).
+        let r_body = self.world.resource::<Movement>().0.capsule_radius;
+        let clear = |p: Vec3| {
+            players.iter().all(|q| (q[0] - p.x).hypot(q[1] - p.z) >= 2.0 * r_body)
+                && vehicles.iter().all(|v| {
+                    let (fx, fz) = (-v.yaw.sin(), -v.yaw.cos());
+                    let half = (v.half_len - v.half_width).max(0.0);
+                    let a = [v.x - fx * half, v.z - fz * half];
+                    let b = [v.x + fx * half, v.z + fz * half];
+                    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                    let l2 = (dx * dx + dz * dz).max(1e-6);
+                    let t = (((p.x - a[0]) * dx + (p.z - a[1]) * dz) / l2).clamp(0.0, 1.0);
+                    (p.x - (a[0] + dx * t)).hypot(p.z - (a[1] + dz * t)) >= v.half_width + r_body
+                })
+        };
+        for (key, look, p) in out.spawned {
+            if !clear(Vec3::new(p[0], 0.0, p[1])) || !self.spawn_npc(key, look, p) {
+                if let Some(c) = self.crowd.as_mut() {
+                    c.crowd.cancel(key);
+                }
+            }
+        }
+        let mut cs = self.crowd.take().expect("crowd");
+        for m in out.moved {
+            let Some(&(_, e)) = cs.npcs.get(&m.key) else { continue };
+            let mut pos = Vec3::new(m.x, 0.0, m.z);
+            let mut vel = Vec3::new(m.vx, 0.0, m.vz);
+            if !clear(pos) || self.world.resource::<Physics>().0.inside_solid(pos) {
+                if let Some(back) = cs.crowd.reject(m.key, dt) {
+                    pos = Vec3::new(back[0], 0.0, back[1]);
+                    vel = Vec3::ZERO;
+                }
+            }
+            if let Some(mut n) = self.world.get_mut::<Npc>(e) {
+                n.position = pos;
+                n.velocity = vel;
+                n.facing = m.facing;
+                n.info.activity = m.activity;
+            }
+        }
+        for key in out.gone {
+            if let Some((id, e)) = cs.npcs.remove(&key) {
+                self.world.resource_mut::<Physics>().0.remove_npc(id);
+                self.world.despawn(e);
+                self.removed.push(id);
+            }
+        }
+        self.crowd = Some(cs);
     }
 
     pub fn traffic_count(&self) -> usize {
@@ -563,6 +733,12 @@ impl Simulation {
             .filter(|(_, seat)| seat.0.is_none())
             .map(|(k, _)| Obstacle { x: k.0.position.x, z: k.0.position.z, radius: movement.capsule_radius })
             .collect();
+        // Pedestrians too: drivers brake for anyone in their path.
+        obstacles.extend(self.world.query::<&Npc>().iter(&self.world).map(|n| Obstacle {
+            x: n.position.x,
+            z: n.position.z,
+            radius: movement.capsule_radius,
+        }));
         for v in self.world.query::<&Vehicle>().iter(&self.world) {
             if v.ai.is_none() {
                 let (r, half) = capsule(&v.spec);
@@ -740,6 +916,10 @@ impl Simulation {
     pub fn step(&mut self) {
         self.schedule.run(&mut self.world);
         self.step_traffic();
+        self.step_npcs();
+        // One query-structure rebuild for everything that moved in bulk.
+        let moves = self.npc_moves();
+        self.world.resource_mut::<Physics>().0.set_npc_positions(&moves);
         self.tick = self.tick.wrapping_add(1);
     }
 
@@ -757,6 +937,7 @@ impl Simulation {
                 vehicle: None,
                 seat: seat.0,
                 name: Some(who.name.clone()),
+                npc: None,
             })
             .collect();
         out.extend(self.world.query::<(&NetId, &Vehicle)>().iter(&self.world).map(|(id, v)| EntityState {
@@ -776,6 +957,18 @@ impl Simulation {
             }),
             seat: None,
             name: None,
+            npc: None,
+        }));
+        out.extend(self.world.query::<(&NetId, &Npc)>().iter(&self.world).map(|(id, n)| EntityState {
+            id: id.0,
+            kind: EntityKind::Npc,
+            position: n.position,
+            rotation: Quat::from_yaw(n.facing),
+            velocity: n.velocity,
+            vehicle: None,
+            seat: None,
+            name: None,
+            npc: Some(n.info),
         }));
         out.sort_by_key(|e| e.id);
         out

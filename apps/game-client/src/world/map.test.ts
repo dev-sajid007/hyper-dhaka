@@ -113,7 +113,7 @@ describe("manifest validation", () => {
 
   it("rejects bad versions, unsafe names and malformed checksums", () => {
     expect(() => validateManifest({ ...real, formatVersion: 1 })).toThrow(ManifestError);
-    expect(() => validateManifest({ ...real, formatVersion: 4 })).toThrow(ManifestError);
+    expect(() => validateManifest({ ...real, formatVersion: 5 })).toThrow(ManifestError);
     expect(() => validateManifest({ ...real, traffic: "../secret.json" })).toThrow(ManifestError);
     const bad = (patch: object) => ({ ...real, chunks: [{ ...real.chunks[0], ...patch }] });
     expect(() => validateManifest(bad({ render: "../secret.glb" }))).toThrow(ManifestError);

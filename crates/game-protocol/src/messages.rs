@@ -58,6 +58,8 @@ impl Default for Quat {
 pub enum EntityKind {
     Player,
     Vehicle,
+    /// Simulated pedestrian.
+    Npc,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -82,6 +84,10 @@ pub struct EntityState {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub name: Option<String>,
+    /// Present on NPCs.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub npc: Option<crate::NpcInfo>,
 }
 
 /// C→S, first message on a connection.

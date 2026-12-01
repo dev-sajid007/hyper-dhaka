@@ -88,6 +88,8 @@ pub struct LoadedMap {
     pub prisms: Vec<Prism>,
     /// Road traffic lane graph, if the map has one.
     pub traffic: Option<game_protocol::TrafficNetwork>,
+    /// Pedestrian walk graph, if the map has one.
+    pub walk: Option<game_protocol::WalkGraph>,
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -147,23 +149,33 @@ pub fn load_map(dir: &Path) -> Result<LoadedMap, MapError> {
         }
         prisms.extend(col.prisms);
     }
-    let traffic = match &manifest.traffic {
-        None => None,
+    let traffic = hashed_json(dir, manifest.traffic.as_deref(), "traffic.")?;
+    let walk = hashed_json(dir, manifest.walk.as_deref(), "walk.")?;
+    Ok(LoadedMap { dir: dir.to_path_buf(), manifest, prisms, traffic, walk })
+}
+
+/// Parse an optional content-hashed JSON file named `<prefix><sha8>.json`.
+fn hashed_json<T: serde::de::DeserializeOwned>(
+    dir: &Path,
+    name: Option<&str>,
+    prefix: &str,
+) -> Result<Option<T>, MapError> {
+    match name {
+        None => Ok(None),
         Some(name) => {
             // `traffic.<first 8 hex of sha256>.json`
-            let expected = name.strip_prefix("traffic.").and_then(|r| r.strip_suffix(".json")).unwrap_or("");
+            let expected = name.strip_prefix(prefix).and_then(|r| r.strip_suffix(".json")).unwrap_or("");
             if !is_safe_asset_name(name) {
-                return Err(MapError::UnsafeName(name.clone()));
+                return Err(MapError::UnsafeName(name.to_string()));
             }
             let bytes = read(&dir.join(name))?;
             let actual = sha256_hex(&bytes);
             if expected.len() != 8 || !actual.starts_with(expected) {
-                return Err(MapError::Checksum { file: name.clone(), expected: expected.into(), actual });
+                return Err(MapError::Checksum { file: name.to_string(), expected: expected.into(), actual });
             }
-            Some(serde_json::from_slice(&bytes).map_err(|source| MapError::Json { path: dir.join(name), source })?)
+            Ok(Some(serde_json::from_slice(&bytes).map_err(|source| MapError::Json { path: dir.join(name), source })?))
         }
-    };
-    Ok(LoadedMap { dir: dir.to_path_buf(), manifest, prisms, traffic })
+    }
 }
 
 impl LoadedMap {

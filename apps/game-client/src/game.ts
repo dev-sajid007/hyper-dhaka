@@ -31,6 +31,7 @@ import { floorHeight, fromServer, wrapAngle, yawOfQuat, type CollisionPrism } fr
 import { Predictor } from "./player/prediction";
 import type { HudStore } from "./ui/hudStore";
 import { Nameplates } from "./ui/nameplates";
+import { NpcCrowd } from "./npc/crowd";
 import { SignalHeads } from "./traffic/signals";
 import { fetchManifest, fetchTraffic, MapStreamer } from "./world/mapStream";
 import { CASTER_LAYERS, fetchAssetIndex, layerOf } from "./world/materials";
@@ -154,9 +155,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
   }
 
   let preset: PresetName = "medium";
+  const crowd = new NpcCrowd(scene, shadows, config.movement);
   const applyPreset = (name: PresetName) => {
     preset = name;
     const p = PRESETS[name];
+    crowd.limit = p.npcAvatars;
     shadows.apply(p.shadows);
     streamer?.configure({ loadRadius: p.loadRadius, lod0Radius: p.lod0Radius });
     camera.maxZ = p.drawDistance;
@@ -247,6 +250,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     nameplates.clear();
     collision.players = [];
     collision.vehicles = [];
+    crowd.clear();
   }
 
   function handleMessage(msg: ServerMessage, at: number): void {
@@ -291,7 +295,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
       });
     for (const e of snap.entities) {
       present.add(e.id);
-      if (e.kind === "vehicle") applyVehicle(e, serverMs, snap.ackSeq);
+      if (e.kind === "npc") crowd.apply(e, serverMs);
+      else if (e.kind === "vehicle") applyVehicle(e, serverMs, snap.ackSeq);
       else if (e.id === welcome.entityId) applyLocal(e, snap.ackSeq);
       else applyRemote(e, serverMs);
     }
@@ -301,6 +306,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
         remotes.delete(id);
       }
     }
+    crowd.prune(present, snap.removed);
+    // Pedestrians are solid for local prediction, like other players.
+    collision.players = collision.players.concat(crowd.positions());
     for (const [id, v] of vehicles) {
       if (!present.has(id) || snap.removed.includes(id)) {
         v.mesh.dispose();
@@ -525,6 +533,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
       }
     }
 
+    const focus = vehiclePredictor?.state ?? predictor?.state ?? { x: 0, z: 0 };
+    crowd.update(now, serverNow !== null ? serverNow - interpDelayMs : null, focus, frameDt, isGrounded);
     nameplates.end((id) => remotes.has(id));
     scene.render();
 
@@ -535,6 +545,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
         serverTick: lastTick,
         rttMs: rtt,
         players: remotes.size + (predictor ? 1 : 0),
+        npcs: crowd.count,
+        clock: serverNow !== null ? clockText(serverNow) : null,
         pointerLocked: controls.pointerLocked,
         correctionM: predictor?.lastCorrection ?? 0,
         anim: localAnim,
@@ -546,6 +558,13 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
       });
     }
   });
+
+  /** Game time of day as HH:MM (from the shared server clock). */
+  function clockText(serverMs: number): string {
+    const c = config.clock;
+    const minute = Math.floor((c.startMinute + (serverMs / c.dayLengthMs) * 1440) % 1440);
+    return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+  }
 
   function vehicleHud(): { prompt: string | null; speedKmh: number | null } {
     if (vehiclePredictor) {
@@ -616,6 +635,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore, sessio
     },
     get signals() {
       return signals ? { heads: signals.count, shown: signals.shown() } : null;
+    },
+    get npcs() {
+      return { known: crowd.count, rendered: crowd.rendered };
     },
     get traffic() {
       return [...vehicles.values()].filter((v) => v.info.ai).length;

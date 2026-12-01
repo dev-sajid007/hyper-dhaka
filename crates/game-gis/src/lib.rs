@@ -12,3 +12,4 @@ pub mod lanes;
 pub mod mesh;
 pub mod osm;
 pub mod proj;
+pub mod walk;

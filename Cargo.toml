@@ -18,6 +18,7 @@ game-vehicle = { path = "crates/game-vehicle" }
 game-auth = { path = "crates/game-auth" }
 game-storage = { path = "crates/game-storage" }
 game-traffic = { path = "crates/game-traffic" }
+game-npc = { path = "crates/game-npc" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

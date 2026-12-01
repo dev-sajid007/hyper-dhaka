@@ -64,7 +64,11 @@ pub fn export(district: &District, spec: &Spec, source: &SourceInfo, out: &Path)
     for entry in io(out, std::fs::read_dir(out))? {
         let path = io(out, entry)?.path();
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name.starts_with("chunk_") || name.starts_with("traffic.") || name == "manifest.json" {
+        if name.starts_with("chunk_")
+            || name.starts_with("traffic.")
+            || name.starts_with("walk.")
+            || name == "manifest.json"
+        {
             io(&path, std::fs::remove_file(&path))?;
         }
     }
@@ -109,10 +113,14 @@ pub fn export(district: &District, spec: &Spec, source: &SourceInfo, out: &Path)
     let traffic_bytes = serde_json::to_vec(&district.traffic).expect("traffic serialises");
     let traffic_name = format!("traffic.{}.json", &sha256_hex(&traffic_bytes)[..8]);
     io(&out.join(&traffic_name), std::fs::write(out.join(&traffic_name), &traffic_bytes))?;
+    let walk_bytes = serde_json::to_vec(&district.walk).expect("walk graph serialises");
+    let walk_name = format!("walk.{}.json", &sha256_hex(&walk_bytes)[..8]);
+    io(&out.join(&walk_name), std::fs::write(out.join(&walk_name), &walk_bytes))?;
 
     let f = &district.frame;
     let manifest = MapManifest {
         traffic: Some(traffic_name),
+        walk: Some(walk_name),
         format_version: MAP_FORMAT_VERSION,
         name: spec.name.clone(),
         attribution: ATTRIBUTION.into(),

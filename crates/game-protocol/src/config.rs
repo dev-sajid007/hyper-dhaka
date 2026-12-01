@@ -89,5 +89,7 @@ pub struct PublicConfig {
     /// Handling specs for every vehicle model in the world.
     pub vehicles: Vec<VehicleSpec>,
     pub auth: AuthConfig,
+    /// Time of day (derived from the server tick).
+    pub clock: crate::GameClock,
     pub world: WorldConfig,
 }
