@@ -15,7 +15,7 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 describe("server fixtures decode into generated types", () => {
   it("welcome", () => {
     const m = decode(read("server_welcome")) as ServerMessage;
-    expect(m).toEqual({ type: "welcome", version: 1, playerId: 3, entityId: 5, tickRate: 30, snapshotRate: 20 });
+    expect(m).toEqual({ type: "welcome", version: PROTOCOL_VERSION, playerId: 3, entityId: 5, tickRate: 30, snapshotRate: 20 });
   });
 
   it("snapshot", () => {
@@ -32,7 +32,7 @@ describe("server fixtures decode into generated types", () => {
   });
 
   it("error and pong", () => {
-    expect(decode(read("server_error"))).toEqual({ type: "error", code: "unsupported_version", message: "expected 1" });
+    expect(decode(read("server_error"))).toEqual({ type: "error", code: "unsupported_version", message: "expected 2" });
     expect(decode(read("server_pong"))).toEqual({ type: "pong", nonce: 7 });
   });
 });

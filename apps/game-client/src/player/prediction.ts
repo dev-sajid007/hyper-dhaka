@@ -5,7 +5,7 @@
 // authoritative state, replay the still-unacknowledged inputs, and fold the
 // resulting jump into a decaying visual offset so corrections are smooth.
 import type { EntityState, Input, MovementConfig, WorldConfig } from "@hyper-dhaka/game-types";
-import { fromServer, stepMovement, type KinState } from "./movement";
+import { fromServer, stepMovement, wrapAngle, yawOfQuat, type KinState } from "./movement";
 
 /** Corrections larger than this snap instead of smoothing (metres). */
 const SNAP_DISTANCE = 3;
@@ -51,7 +51,7 @@ export class Predictor {
 
   reconcile(server: EntityState, ackSeq: number): void {
     this.pending = this.pending.filter((i) => i.seq > ackSeq);
-    let s = fromServer(server.position, server.velocity, this.state.yaw);
+    let s = fromServer(server.position, server.velocity, yawOfQuat(server.rotation), this.cfg, this.world);
     let prev = s;
     for (const input of this.pending) {
       prev = s;
@@ -85,6 +85,17 @@ export class Predictor {
       y: this.prev.y + (this.state.y - this.prev.y) * a + this.offset.y,
       z: this.prev.z + (this.state.z - this.prev.z) * a + this.offset.z,
     };
+  }
+
+  /** Facing interpolated between fixed steps along the short arc. */
+  renderFacing(alpha: number): number {
+    const a = Math.min(Math.max(alpha, 0), 1);
+    return wrapAngle(this.prev.facing + wrapAngle(this.state.facing - this.prev.facing) * a);
+  }
+
+  /** Velocity of the latest predicted step. */
+  get velocity(): Vec3Like {
+    return { x: this.state.vx, y: this.state.vy, z: this.state.vz };
   }
 
   /** Distance between predicted state and the given authoritative position. */

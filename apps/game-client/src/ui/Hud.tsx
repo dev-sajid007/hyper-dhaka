@@ -34,6 +34,8 @@ export function Hud({ store }: { store: HudStore }) {
           <dd>{s.players}</dd>
           <dt>Renderer</dt>
           <dd>{s.renderer}</dd>
+          <dt>Anim</dt>
+          <dd>{s.anim}</dd>
           {s.lagMs > 0 ? (
             <>
               <dt>Sim. lag</dt>
@@ -45,7 +47,7 @@ export function Hud({ store }: { store: HudStore }) {
         </dl>
       </div>
       {!s.pointerLocked && ok ? (
-        <div className="hint">Click to look around · WASD move · Shift sprint · Space jump · Esc release mouse</div>
+        <div className="hint">Click to look around · WASD move · Shift sprint · Space jump · Wheel zoom · Esc release mouse</div>
       ) : null}
     </>
   );

@@ -30,12 +30,25 @@ pub struct WorldConfig {
 pub struct MovementConfig {
     pub walk_speed: f32,
     pub sprint_speed: f32,
+    /// Horizontal acceleration towards the target velocity on the ground (m/s²).
+    pub ground_acceleration: f32,
+    /// Horizontal deceleration on the ground with no movement input (m/s²).
+    pub ground_deceleration: f32,
+    /// Horizontal acceleration while airborne (m/s²).
+    pub air_acceleration: f32,
+    /// Maximum facing turn rate (rad/s).
+    pub turn_speed: f32,
+    /// Highest ledge the character climbs without jumping (m).
+    pub step_height: f32,
     pub jump_speed: f32,
     /// Downward acceleration, positive m/s².
     pub gravity: f32,
     pub max_fall_speed: f32,
+    /// Character radius (collision footprint and avatar width).
     pub capsule_radius: f32,
-    /// Half length of the capsule's straight segment.
+    /// Half length of the straight middle section; total character height is
+    /// `2 × (capsuleRadius + capsuleHalfHeight)`. The server collides with an
+    /// upright cylinder of that height and radius.
     pub capsule_half_height: f32,
     /// Skin distance the character controller keeps from colliders.
     pub controller_offset: f32,

@@ -1,21 +1,18 @@
-// Babylon scene for the M01 test map: right-handed, Y-up, metres.
+// Babylon scene for the test map: right-handed, Y-up, metres.
 import {
   Color3,
   Color4,
   DirectionalLight,
   HemisphericLight,
-  Mesh,
   MeshBuilder,
-  Quaternion,
   Scene,
   ShadowGenerator,
   StandardMaterial,
-  TransformNode,
   UniversalCamera,
   Vector3,
   type AbstractEngine,
 } from "@babylonjs/core";
-import type { MovementConfig, WorldConfig } from "@hyper-dhaka/game-types";
+import type { WorldConfig } from "@hyper-dhaka/game-types";
 
 export interface WorldScene {
   scene: Scene;
@@ -51,17 +48,20 @@ export function createWorldScene(engine: AbstractEngine, world: WorldConfig): Wo
   const ground = MeshBuilder.CreateGround("ground", { width: 2 * g, height: 2 * g, subdivisions: 4 }, scene);
   ground.material = material(scene, "asphalt", new Color3(0.32, 0.33, 0.34));
   ground.receiveShadows = true;
+  ground.metadata = { cameraBlocker: true };
 
   // Lane markings for a sense of scale and speed.
   const markMat = material(scene, "marking", new Color3(0.9, 0.85, 0.6));
   for (let z = -g + 5; z < g; z += 10) {
     const m = MeshBuilder.CreateGround(`mark${z}`, { width: 0.25, height: 3 }, scene);
+    m.isPickable = false;
     m.position.set(0, 0.01, z);
     m.material = markMat;
   }
 
   const wallMat = material(scene, "wall", new Color3(0.78, 0.72, 0.62));
   const pillarMat = material(scene, "pillar", new Color3(0.68, 0.68, 0.7));
+  const concreteMat = material(scene, "concrete", new Color3(0.6, 0.6, 0.58));
   world.obstacles.forEach((o, i) => {
     const box = MeshBuilder.CreateBox(
       `obstacle${i}`,
@@ -69,7 +69,9 @@ export function createWorldScene(engine: AbstractEngine, world: WorldConfig): Wo
       scene,
     );
     box.position.set(o.center.x, o.center.y, o.center.z);
-    box.material = o.halfExtents.y >= 3 && o.halfExtents.x <= 1.5 ? pillarMat : wallMat;
+    const h = o.halfExtents.y * 2;
+    box.material = h < 1 ? concreteMat : o.halfExtents.y >= 3 && o.halfExtents.x <= 1.5 ? pillarMat : wallMat;
+    box.metadata = { cameraBlocker: true };
     box.receiveShadows = true;
     shadows.addShadowCaster(box);
     box.freezeWorldMatrix();
@@ -82,21 +84,4 @@ export function createWorldScene(engine: AbstractEngine, world: WorldConfig): Wo
   camera.fov = 1.0;
 
   return { scene, camera, shadows };
-}
-
-/** Capsule avatar with a nose marker on its forward (−Z) side. */
-export function createAvatar(scene: Scene, shadows: ShadowGenerator, name: string, movement: MovementConfig, color: Color3): TransformNode {
-  const root = new TransformNode(name, scene);
-  root.rotationQuaternion = Quaternion.Identity();
-  const height = 2 * (movement.capsuleRadius + movement.capsuleHalfHeight);
-  const body = MeshBuilder.CreateCapsule(`${name}-body`, { height, radius: movement.capsuleRadius, tessellation: 16 }, scene);
-  body.position.y = height / 2;
-  body.parent = root;
-  body.material = material(scene, `${name}-mat`, color);
-  const nose = MeshBuilder.CreateBox(`${name}-nose`, { width: 0.2, height: 0.12, depth: 0.25 }, scene);
-  nose.position.set(0, height * 0.8, -movement.capsuleRadius);
-  nose.parent = root;
-  nose.material = material(scene, `${name}-nose-mat`, new Color3(0.1, 0.1, 0.12));
-  for (const m of [body, nose] as Mesh[]) shadows.addShadowCaster(m);
-  return root;
 }

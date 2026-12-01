@@ -3,13 +3,39 @@
 /**
  * Movement rules shared by the server simulation and client prediction.
  */
-export type MovementConfig = { walkSpeed: number, sprintSpeed: number, jumpSpeed: number, 
+export type MovementConfig = { walkSpeed: number, sprintSpeed: number, 
+/**
+ * Horizontal acceleration towards the target velocity on the ground (m/s²).
+ */
+groundAcceleration: number, 
+/**
+ * Horizontal deceleration on the ground with no movement input (m/s²).
+ */
+groundDeceleration: number, 
+/**
+ * Horizontal acceleration while airborne (m/s²).
+ */
+airAcceleration: number, 
+/**
+ * Maximum facing turn rate (rad/s).
+ */
+turnSpeed: number, 
+/**
+ * Highest ledge the character climbs without jumping (m).
+ */
+stepHeight: number, jumpSpeed: number, 
 /**
  * Downward acceleration, positive m/s².
  */
-gravity: number, maxFallSpeed: number, capsuleRadius: number, 
+gravity: number, maxFallSpeed: number, 
 /**
- * Half length of the capsule's straight segment.
+ * Character radius (collision footprint and avatar width).
+ */
+capsuleRadius: number, 
+/**
+ * Half length of the straight middle section; total character height is
+ * `2 × (capsuleRadius + capsuleHalfHeight)`. The server collides with an
+ * upright cylinder of that height and radius.
  */
 capsuleHalfHeight: number, 
 /**

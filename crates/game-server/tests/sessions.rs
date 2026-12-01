@@ -145,7 +145,7 @@ async fn health_ready_and_config() {
     assert_eq!(reqwest::get(format!("{base}/readyz")).await.unwrap().status(), 200);
     let body = reqwest::get(format!("{base}/api/v1/config")).await.unwrap().text().await.unwrap();
     let cfg: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(cfg["protocolVersion"], 1);
+    assert_eq!(cfg["protocolVersion"], PROTOCOL_VERSION);
     assert_eq!(cfg["tickRate"], 30);
     assert_eq!(cfg["snapshotRate"], 20);
     assert_eq!(cfg["world"]["spawnPoints"].as_array().unwrap().len(), 2);

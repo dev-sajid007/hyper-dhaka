@@ -11,6 +11,7 @@ game-physics.workspace = true
 
 [dev-dependencies]
 game-world.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

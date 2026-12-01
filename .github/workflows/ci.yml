@@ -17,7 +17,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Generated TS contracts and fixtures are up to date
-        run: git diff --exit-code -- packages/game-types/src/generated crates/game-protocol/fixtures
+        run: git diff --exit-code -- packages/game-types/src/generated crates/game-protocol/fixtures crates/game-player/fixtures
 
   client:
     runs-on: ubuntu-latest

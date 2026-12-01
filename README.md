@@ -2,7 +2,15 @@
 
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
-**Current milestone: M01.** This is the multiplayer foundation: a walled test yard, capsule players, server-authoritative movement, client prediction and two-player sync. Design notes, deviations and verification results are in [docs/milestones/M01.md](docs/milestones/M01.md).
+**Current milestone: M02.** This milestone adds a polished third-person controller on top of the M01 multiplayer foundation:
+
+- camera-relative movement with acceleration
+- a character that turns towards where it walks
+- step-up onto curbs and stairs
+- a procedurally animated humanoid
+- an orbit camera with collision and zoom
+
+Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md).
 
 ## Requirements
 
@@ -34,9 +42,10 @@ Open http://localhost:5173 in two browser tabs. Click the canvas to capture the 
 | Key | Action |
 |---|---|
 | W A S D / arrows | move |
-| Mouse | look and turn |
+| Mouse | orbit the camera (movement is relative to it) |
 | Shift | sprint |
 | Space | jump |
+| Mouse wheel | zoom the camera |
 | Esc | release the mouse |
 
 ### Client URL options
@@ -91,10 +100,10 @@ pnpm -r test
 pnpm --filter game-client build
 ```
 
-`cargo test -p game-protocol` regenerates the TypeScript contracts in `packages/game-types/src/generated` and checks the MessagePack fixtures in `crates/game-protocol/fixtures`. After an intentional protocol change, regenerate the fixtures:
+`cargo test -p game-protocol` regenerates the TypeScript contracts in `packages/game-types/src/generated` and checks the MessagePack fixtures in `crates/game-protocol/fixtures`. `crates/game-player/fixtures/parity_open_ground.json` is a server movement trajectory that the client test suite replays, so the two movement implementations cannot drift apart. After an intentional protocol change, regenerate the fixtures:
 
 ```bash
-UPDATE_FIXTURES=1 cargo test -p game-protocol
+UPDATE_FIXTURES=1 cargo test -p game-protocol -p game-player
 UPDATE_FIXTURES=1 pnpm --filter @hyper-dhaka/game-types test
 ```
 

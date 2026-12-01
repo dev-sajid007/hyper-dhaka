@@ -14,6 +14,7 @@ export interface HudState {
   pointerLocked: boolean;
   lagMs: number;
   correctionM: number;
+  anim: string;
 }
 
 export class HudStore {
@@ -29,6 +30,7 @@ export class HudStore {
     pointerLocked: false,
     lagMs: 0,
     correctionM: 0,
+    anim: "—",
   };
   private listeners = new Set<() => void>();
 

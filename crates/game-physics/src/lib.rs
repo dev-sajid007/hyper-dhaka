@@ -1,4 +1,4 @@
-//! Rapier integration. M01 uses static colliders for the map and a kinematic
+//! Rapier integration. The map uses static colliders for the map and a kinematic
 //! character controller for players; dynamic bodies arrive with vehicles.
 
 use game_protocol::{MovementConfig, Vec3, WorldConfig};
@@ -18,11 +18,16 @@ pub struct PhysicsWorld {
     colliders: ColliderSet,
     query: QueryPipeline,
     controller: KinematicCharacterController,
-    capsule: Capsule,
-    /// Distance from feet to capsule centre (includes the controller skin).
+    /// Collision shape: an upright cylinder spanning the full character
+    /// height. A flat bottom lands on ledges and steps predictably, and the
+    /// client's prediction model uses exactly the same footprint.
+    body: Cylinder,
+    /// Distance from feet to the shape centre (includes the controller skin).
     center_height: f32,
     radius: f32,
     bound: f32,
+    step_height: f32,
+    offset: f32,
 }
 
 impl PhysicsWorld {
@@ -43,10 +48,13 @@ impl PhysicsWorld {
             up: Vector::y_axis(),
             offset: CharacterLength::Absolute(offset),
             slide: true,
+            // Steps are handled explicitly in `move_character` so the client
+            // can mirror the rule exactly.
             autostep: None::<CharacterAutostep>,
             max_slope_climb_angle: 45_f32.to_radians(),
             min_slope_slide_angle: 30_f32.to_radians(),
-            snap_to_ground: Some(CharacterLength::Absolute(0.1)),
+            // Ground contact is resolved by an explicit downward cast.
+            snap_to_ground: None,
             ..Default::default()
         };
 
@@ -55,10 +63,12 @@ impl PhysicsWorld {
             colliders,
             query,
             controller,
-            capsule: Capsule::new_y(movement.capsule_half_height, movement.capsule_radius),
+            body: Cylinder::new(movement.capsule_radius + movement.capsule_half_height, movement.capsule_radius),
             center_height: movement.capsule_radius + movement.capsule_half_height + offset,
             radius: movement.capsule_radius,
             bound: g,
+            step_height: movement.step_height,
+            offset,
         }
     }
 
@@ -66,34 +76,132 @@ impl PhysicsWorld {
         Isometry::translation(feet.x, feet.y + self.center_height, feet.z)
     }
 
-    /// Sweep the player capsule from `feet` by `desired`, sliding along static
-    /// geometry. The result is clamped to the playable area as a last resort.
-    pub fn move_character(&self, feet: Vec3, desired: Vec3, dt: f32) -> CharacterMove {
-        let pos = self.center(feet);
+    fn sweep(&self, from: &Isometry<Real>, by: Vector<Real>, dt: f32) -> (Isometry<Real>, bool) {
         let mv = self.controller.move_shape(
             dt,
             &self.bodies,
             &self.colliders,
             &self.query,
-            &self.capsule,
-            &pos,
-            vector![desired.x, desired.y, desired.z],
+            &self.body,
+            from,
+            by,
             QueryFilter::default(),
             |_| {},
         );
+        (
+            Isometry::translation(from.translation.x, from.translation.y, from.translation.z)
+                * Translation::from(mv.translation),
+            mv.grounded,
+        )
+    }
+
+    /// Distance the body at `from` can move straight down before it is
+    /// `offset` away from a collider, up to `max`.
+    fn cast_down(&self, from: &Isometry<Real>, max: f32) -> Option<f32> {
+        self.cast_vertical(from, -1.0, max)
+    }
+
+    fn cast_vertical(&self, from: &Isometry<Real>, dir: f32, max: f32) -> Option<f32> {
+        let options = rapier3d::parry::query::ShapeCastOptions {
+            max_time_of_impact: max,
+            target_distance: self.offset,
+            stop_at_penetration: false,
+            compute_impact_geometry_on_penetration: false,
+        };
+        self.query
+            .cast_shape(
+                &self.bodies,
+                &self.colliders,
+                from,
+                &vector![0.0, dir, 0.0],
+                &self.body,
+                options,
+                QueryFilter::default(),
+            )
+            .map(|(_, hit)| hit.time_of_impact)
+    }
+
+    fn finish(&self, center: &Isometry<Real>, grounded: bool) -> CharacterMove {
         let limit = self.bound - self.radius;
-        let t = pos.translation.vector + mv.translation;
+        let t = center.translation.vector;
         CharacterMove {
             position: Vec3::new(t.x.clamp(-limit, limit), t.y - self.center_height, t.z.clamp(-limit, limit)),
-            grounded: mv.grounded,
+            grounded,
         }
     }
 
-    /// True when a capsule at `feet` intersects any static collider other
+    /// Move the player body from `feet` by `desired` in three phases:
+    ///
+    /// 1. **Horizontal** sweep that slides along walls.
+    /// 2. **Step-up** when `on_ground` and the sweep was blocked: lift by
+    ///    `step_height`, sweep across, settle down onto the ledge.
+    /// 3. **Vertical**: rising sweeps stop at ceilings; falling uses a shape
+    ///    cast so the feet land exactly on the surface. While `on_ground` the
+    ///    cast reaches `step_height + 0.05` further to stick to steps going down.
+    ///
+    /// The same order is mirrored by the client's prediction model. The result
+    /// is clamped to the playable area as a last resort.
+    pub fn move_character(&self, feet: Vec3, desired: Vec3, dt: f32, on_ground: bool) -> CharacterMove {
+        let start = self.center(feet);
+        let want = desired.x.hypot(desired.z);
+        let progress = |c: &Isometry<Real>| {
+            let d = c.translation.vector - start.translation.vector;
+            (d.x * desired.x + d.z * desired.z) / want.max(f32::EPSILON)
+        };
+
+        // Grounded bodies rest exactly `offset` above the floor, where the
+        // controller counts the floor as a contact and deflects horizontal
+        // sweeps along it. Sweep from slightly higher; the vertical phase
+        // casts back down by the same amount.
+        let skin = if on_ground { self.offset } else { 0.0 };
+        let lifted = Isometry::translation(start.translation.x, start.translation.y + skin, start.translation.z);
+        let mut at = lifted;
+        if want > 1e-6 {
+            let (plain, _) = self.sweep(&lifted, vector![desired.x, 0.0, desired.z], dt);
+            at = plain;
+            let got = progress(&plain);
+            if on_ground && self.step_height > 0.0 && got < want * 0.9 {
+                let (raised, _) = self.sweep(&start, vector![0.0, self.step_height, 0.0], dt);
+                let lift = raised.translation.y - start.translation.y;
+                let (across, _) = self.sweep(&raised, vector![desired.x, 0.0, desired.z], dt);
+                // Settle straight down without sliding, so the body can rest on the step edge.
+                if let Some(toi) = self.cast_down(&across, lift + 0.05) {
+                    let settled =
+                        Isometry::translation(across.translation.x, across.translation.y - toi, across.translation.z);
+                    let rise = settled.translation.y - start.translation.y;
+                    if progress(&settled) > got + 1e-3 && rise > 0.005 && rise <= self.step_height + 0.01 {
+                        return self.finish(&settled, true);
+                    }
+                }
+            }
+        }
+
+        if desired.y > 0.0 {
+            // Straight up, stopping short of ceilings.
+            let up_by = (desired.y - skin).max(0.0);
+            let rise = self.cast_vertical(&at, 1.0, up_by).unwrap_or(up_by);
+            let up = Isometry::translation(at.translation.x, at.translation.y + rise, at.translation.z);
+            return self.finish(&up, false);
+        }
+        let fall = -desired.y + skin;
+        let reach = if on_ground { fall + self.step_height + 0.05 } else { fall };
+        match self.cast_down(&at, reach) {
+            Some(toi) => {
+                let landed = Isometry::translation(at.translation.x, at.translation.y - toi, at.translation.z);
+                self.finish(&landed, true)
+            }
+            None => {
+                let dropped = Isometry::translation(at.translation.x, at.translation.y - fall, at.translation.z);
+                self.finish(&dropped, false)
+            }
+        }
+    }
+
+    /// True when the body at `feet` intersects any static collider other
     /// than by touching (used by tests and spawn checks).
     pub fn overlaps_static(&self, feet: Vec3) -> bool {
         // Shrink slightly so resting contact with the ground is not an overlap.
-        let shape = Capsule::new_y(self.capsule.half_height(), self.radius - 0.01);
+        let shape = Cylinder::new(self.body.half_height - 0.01, self.radius - 0.01);
         let pos = Isometry::translation(feet.x, feet.y + self.center_height + 0.01, feet.z);
         self.query
             .intersection_with_shape(&self.bodies, &self.colliders, &pos, &shape, QueryFilter::default())
@@ -115,13 +223,18 @@ mod tests {
             capsule_radius: 0.35,
             capsule_half_height: 0.55,
             controller_offset: 0.02,
+            ground_acceleration: 30.0,
+            ground_deceleration: 40.0,
+            air_acceleration: 6.0,
+            turn_speed: 10.0,
+            step_height: 0.3,
         }
     }
 
     #[test]
-    fn ground_stops_falling_capsule() {
+    fn ground_stops_falling_body() {
         let p = PhysicsWorld::new(&game_world::test_map(), &movement());
-        let m = p.move_character(Vec3::new(0.0, 1.0, 10.0), Vec3::new(0.0, -5.0, 0.0), 1.0 / 30.0);
+        let m = p.move_character(Vec3::new(0.0, 1.0, 10.0), Vec3::new(0.0, -5.0, 0.0), 1.0 / 30.0, false);
         assert!(m.position.y.abs() < 0.05, "landed at {:?}", m.position);
         assert!(m.grounded);
     }
@@ -130,7 +243,7 @@ mod tests {
     fn wall_blocks_horizontal_sweep() {
         let p = PhysicsWorld::new(&game_world::test_map(), &movement());
         // Wall spans z ∈ [-10.5, -9.5]; try to move straight through it.
-        let m = p.move_character(Vec3::new(0.0, 0.0, -8.0), Vec3::new(0.0, 0.0, -5.0), 1.0 / 30.0);
+        let m = p.move_character(Vec3::new(0.0, 0.0, -8.0), Vec3::new(0.0, 0.0, -5.0), 1.0 / 30.0, true);
         assert!(m.position.z > -9.5, "passed through wall: {:?}", m.position);
         assert!(!p.overlaps_static(m.position));
     }

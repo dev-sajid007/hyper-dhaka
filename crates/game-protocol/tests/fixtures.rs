@@ -41,7 +41,7 @@ fn check_fixture(name: &str, bytes: &[u8]) {
 
 fn client_cases() -> Vec<(&'static str, ClientMessage)> {
     vec![
-        ("client_hello", ClientMessage::Hello(Hello { version: 1, session_ticket: None })),
+        ("client_hello", ClientMessage::Hello(Hello { version: PROTOCOL_VERSION, session_ticket: None })),
         (
             "client_input",
             ClientMessage::Input(Input { seq: 42, move_x: -1.0, move_z: 0.5, yaw: 1.25, jump: true, sprint: false }),
@@ -55,7 +55,7 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
         (
             "server_welcome",
             ServerMessage::Welcome(Welcome {
-                version: 1,
+                version: PROTOCOL_VERSION,
                 player_id: 3,
                 entity_id: 5,
                 tick_rate: 30,
@@ -79,7 +79,7 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
         ),
         (
             "server_error",
-            ServerMessage::Error(ErrorMessage { code: ErrorCode::UnsupportedVersion, message: "expected 1".into() }),
+            ServerMessage::Error(ErrorMessage { code: ErrorCode::UnsupportedVersion, message: "expected 2".into() }),
         ),
         ("server_pong", ServerMessage::Pong(Pong { nonce: 7 })),
     ]
@@ -119,7 +119,7 @@ fn decodes_typescript_encoded_input() {
         ClientMessage::Input(Input { seq: 42, move_x: -1.0, move_z: 0.5, yaw: 1.25, jump: true, sprint: false })
     );
     let hello = decode_client(&read_fixture("js_client_hello")).expect("decode JS hello");
-    assert_eq!(hello, ClientMessage::Hello(Hello { version: 1, session_ticket: None }));
+    assert_eq!(hello, ClientMessage::Hello(Hello { version: PROTOCOL_VERSION, session_ticket: None }));
 }
 
 #[test]
@@ -137,6 +137,11 @@ fn public_config_json_is_camel_case() {
     let cfg = MovementConfig {
         walk_speed: 1.0,
         sprint_speed: 2.0,
+        ground_acceleration: 30.0,
+        ground_deceleration: 40.0,
+        air_acceleration: 6.0,
+        turn_speed: 10.0,
+        step_height: 0.3,
         jump_speed: 3.0,
         gravity: 4.0,
         max_fall_speed: 5.0,

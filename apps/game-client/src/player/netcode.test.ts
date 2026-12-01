@@ -14,6 +14,11 @@ import { Predictor } from "./prediction";
 const movement: MovementConfig = {
   walkSpeed: 4,
   sprintSpeed: 7,
+  groundAcceleration: 30,
+  groundDeceleration: 40,
+  airAcceleration: 6,
+  turnSpeed: 10,
+  stepHeight: 0.3,
   jumpSpeed: 6,
   gravity: 20,
   maxFallSpeed: 30,
@@ -34,7 +39,7 @@ const TICK_HZ = 30;
 const DT = 1 / TICK_HZ;
 
 function rest(x: number, z: number): KinState {
-  return { x, y: 0, z, vx: 0, vy: 0, vz: 0, yaw: 0, grounded: true };
+  return { x, y: 0, z, vx: 0, vy: 0, vz: 0, facing: 0, grounded: true };
 }
 
 describe("movement model", () => {
@@ -129,7 +134,7 @@ class FakeServer {
       id: 1,
       kind: "player",
       position: { x: s.x, y: s.y, z: s.z },
-      rotation: { x: 0, y: Math.sin(s.yaw / 2), z: 0, w: Math.cos(s.yaw / 2) },
+      rotation: { x: 0, y: Math.sin(s.facing / 2), z: 0, w: Math.cos(s.facing / 2) },
       velocity: { x: s.vx, y: s.vy, z: s.vz },
     };
   }
@@ -147,7 +152,12 @@ function runScenario(lagMs: number, jitterMs: number, perturbAtTick: number | nu
   const server = new FakeServer();
   const up = new Link<Input>(lagMs, jitterMs);
   const down = new Link<{ ack: number; e: EntityState }>(lagMs, jitterMs);
-  const predictor = new Predictor(fromServer(server.entity().position, server.entity().velocity, 0), movement, world, DT);
+  const predictor = new Predictor(
+    fromServer(server.entity().position, server.entity().velocity, 0, movement, world),
+    movement,
+    world,
+    DT,
+  );
   let seq = 0;
   let maxCorrectionWhileMoving = 0;
   const durationMs = 8000;

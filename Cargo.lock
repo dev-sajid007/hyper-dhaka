@@ -620,6 +620,7 @@ dependencies = [
  "game-physics",
  "game-protocol",
  "game-world",
+ "serde_json",
 ]
 
 [[package]]

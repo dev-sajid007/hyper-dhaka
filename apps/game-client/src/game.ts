@@ -1,25 +1,36 @@
 // Game orchestration: fixed-step input/prediction, snapshot handling, render.
-import { Color3, Quaternion, Vector3, type TransformNode } from "@babylonjs/core";
+import { Quaternion } from "@babylonjs/core";
 import type { EntityState, Input, PublicConfig, ServerMessage, Snapshot, Welcome } from "@hyper-dhaka/game-types";
 import { createEngine } from "./engine/createEngine";
 import { clientSettings, fetchPublicConfig } from "./network/config";
 import { GameConnection } from "./network/connection";
+import { Animator, MotionTracker, type AnimState } from "./player/animator";
+import { OrbitCamera, SceneBlocker } from "./player/camera";
 import { Controls } from "./player/controls";
+import { Humanoid, PALETTES } from "./player/humanoid";
 import { InterpolationBuffer, ServerClock } from "./player/interpolation";
-import { fromServer } from "./player/movement";
+import { floorHeight, fromServer, wrapAngle, yawOfQuat } from "./player/movement";
 import { Predictor } from "./player/prediction";
 import type { HudStore } from "./ui/hudStore";
-import { createAvatar, createWorldScene } from "./world/scene";
+import { createWorldScene } from "./world/scene";
 
 const MAX_STEPS_PER_FRAME = 5;
-const CAMERA_DISTANCE = 6;
-const CAMERA_TARGET_HEIGHT = 1.6;
 const HUD_INTERVAL_MS = 250;
 const PING_INTERVAL_MS = 1000;
+const GROUND_EPS = 0.06;
 
 interface Remote {
-  node: TransformNode;
+  avatar: Humanoid;
   buffer: InterpolationBuffer;
+  animator: Animator;
+  tracker: MotionTracker;
+}
+
+interface LocalAvatar {
+  avatar: Humanoid;
+  animator: Animator;
+  lastFacing: number;
+  lastSpeed: number;
 }
 
 export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promise<() => void> {
@@ -37,12 +48,14 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
   hud.set({ renderer });
   const { scene, camera, shadows } = createWorldScene(engine, config.world);
   const controls = new Controls(canvas);
+  const orbit = new OrbitCamera(camera, new SceneBlocker(scene, (m) => m.metadata?.cameraBlocker === true));
+  const footRadius = config.movement.capsuleRadius + config.movement.controllerOffset;
 
   const remotes = new Map<number, Remote>();
   const clock = new ServerClock();
   let welcome: Welcome | null = null;
   let predictor: Predictor | null = null;
-  let localNode: TransformNode | null = null;
+  let local: LocalAvatar | null = null;
   let seq = 0;
   let accumulator = 0;
   let stepDt = 1 / config.tickRate;
@@ -104,7 +117,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     }
     for (const [id, r] of remotes) {
       if (!present.has(id) || snap.removed.includes(id)) {
-        r.node.dispose();
+        r.avatar.dispose();
         remotes.delete(id);
       }
     }
@@ -112,8 +125,21 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
 
   function applyLocal(e: EntityState, ackSeq: number): void {
     if (!predictor) {
-      predictor = new Predictor(fromServer(e.position, e.velocity, controls.yaw), config.movement, config.world, stepDt);
-      localNode = createAvatar(scene, shadows, "local", config.movement, new Color3(0.86, 0.32, 0.22));
+      const facing = yawOfQuat(e.rotation);
+      predictor = new Predictor(
+        fromServer(e.position, e.velocity, facing, config.movement, config.world),
+        config.movement,
+        config.world,
+        stepDt,
+      );
+      local = {
+        avatar: new Humanoid(scene, shadows, "local", config.movement, PALETTES.local),
+        animator: new Animator(),
+        lastFacing: facing,
+        lastSpeed: 0,
+      };
+      // Start with the camera behind the character.
+      controls.yaw = facing;
       return;
     }
     predictor.reconcile(e, ackSeq);
@@ -123,8 +149,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     let r = remotes.get(e.id);
     if (!r) {
       r = {
-        node: createAvatar(scene, shadows, `remote-${e.id}`, config.movement, new Color3(0.18, 0.5, 0.72)),
+        avatar: new Humanoid(scene, shadows, `remote-${e.id}`, config.movement, PALETTES.remote),
         buffer: new InterpolationBuffer(),
+        animator: new Animator(),
+        tracker: new MotionTracker(),
       };
       remotes.set(e.id, r);
     }
@@ -149,8 +177,15 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
   }, PING_INTERVAL_MS);
 
   let hudAt = 0;
-  const yawQuat = new Quaternion();
-  const target = new Vector3();
+  let localAnim: AnimState = "idle";
+  const facingQuat = new Quaternion();
+  const setFacing = (avatar: Humanoid, facing: number) => {
+    Quaternion.RotationYawPitchRollToRef(facing, 0, 0, facingQuat);
+    avatar.root.rotationQuaternion?.copyFrom(facingQuat);
+  };
+  const isGrounded = (p: { x: number; y: number; z: number }, vy: number) =>
+    p.y - floorHeight(config.world, p.x, p.z, footRadius, p.y + GROUND_EPS) <= GROUND_EPS && vy < 0.5;
+
   engine.runRenderLoop(() => {
     const frameDt = Math.min(engine.getDeltaTime() / 1000, 0.25);
     accumulator += frameDt;
@@ -163,33 +198,46 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     if (steps === MAX_STEPS_PER_FRAME) accumulator = 0;
 
     const now = performance.now();
-    if (predictor && localNode) {
-      const p = predictor.renderPosition(accumulator / stepDt, frameDt);
-      localNode.position.set(p.x, p.y, p.z);
-      Quaternion.RotationYawPitchRollToRef(controls.yaw, 0, 0, yawQuat);
-      localNode.rotationQuaternion?.copyFrom(yawQuat);
-      target.set(p.x, p.y + CAMERA_TARGET_HEIGHT, p.z);
+    orbit.zoom(controls.consumeZoom());
+    if (predictor && local) {
+      const alpha = accumulator / stepDt;
+      const p = predictor.renderPosition(alpha, frameDt);
+      const facing = predictor.renderFacing(alpha);
+      local.avatar.root.position.set(p.x, p.y, p.z);
+      setFacing(local.avatar, facing);
+      const v = predictor.velocity;
+      const speed = Math.hypot(v.x, v.z);
+      const dt = Math.max(frameDt, 1e-4);
+      const pose = local.animator.update(
+        {
+          speed,
+          vy: v.y,
+          grounded: predictor.state.grounded,
+          turnRate: wrapAngle(facing - local.lastFacing) / dt,
+          accel: (speed - local.lastSpeed) / dt,
+        },
+        frameDt,
+      );
+      local.lastFacing = facing;
+      local.lastSpeed = speed;
+      local.avatar.apply(pose);
+      localAnim = local.animator.state;
+      orbit.update(p, controls.yaw, controls.pitch, frameDt);
+      // Fade the character out as the camera is pushed into it by walls.
+      local.avatar.setOpacity((orbit.boomLength - 0.7) / 0.9);
     }
     const serverNow = clock.now(now);
     if (serverNow !== null) {
       for (const r of remotes.values()) {
         const s = r.buffer.sample(serverNow - interpDelayMs);
         if (!s) continue;
-        r.node.position.set(s.position.x, s.position.y, s.position.z);
-        r.node.rotationQuaternion?.set(s.rotation.x, s.rotation.y, s.rotation.z, s.rotation.w);
+        r.avatar.root.position.set(s.position.x, s.position.y, s.position.z);
+        const facing = yawOfQuat(s.rotation);
+        setFacing(r.avatar, facing);
+        const sig = r.tracker.update(s.position, facing, frameDt);
+        r.avatar.apply(r.animator.update({ ...sig, grounded: isGrounded(s.position, sig.vy) }, frameDt));
       }
     }
-
-    // Third-person orbit behind the player's facing.
-    const cp = Math.cos(controls.pitch);
-    const fx = -Math.sin(controls.yaw);
-    const fz = -Math.cos(controls.yaw);
-    camera.position.set(
-      target.x - fx * CAMERA_DISTANCE * cp,
-      Math.max(0.3, target.y + CAMERA_DISTANCE * Math.sin(controls.pitch)),
-      target.z - fz * CAMERA_DISTANCE * cp,
-    );
-    camera.setTarget(target);
 
     scene.render();
 
@@ -202,6 +250,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
         players: remotes.size + (predictor ? 1 : 0),
         pointerLocked: controls.pointerLocked,
         correctionM: predictor?.lastCorrection ?? 0,
+        anim: localAnim,
       });
     }
   });
@@ -218,6 +267,16 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     },
     get remotes() {
       return [...remotes.keys()];
+    },
+    get anim() {
+      return local?.animator.state ?? null;
+    },
+    get camera() {
+      return { distance: orbit.distance, boom: orbit.boomLength, yaw: controls.yaw, pitch: controls.pitch };
+    },
+    setCamera(yaw: number, pitch: number) {
+      controls.yaw = yaw;
+      controls.pitch = pitch;
     },
     get welcome() {
       return welcome;

@@ -24,7 +24,8 @@ fn boxed(cx: f32, cy: f32, cz: f32, hx: f32, hy: f32, hz: f32) -> Obstacle {
     Obstacle { center: Vec3::new(cx, cy, cz), half_extents: Vec3::new(hx, hy, hz) }
 }
 
-/// 100 × 100 m walled test yard with interior walls, pillars and a block.
+/// 100 × 100 m walled test yard with interior walls, pillars, a block,
+/// a curb, a planter and a staircase.
 pub fn test_map() -> WorldConfig {
     let g = 50.0;
     let hw = WALL_HEIGHT / 2.0;
@@ -46,9 +47,18 @@ pub fn test_map() -> WorldConfig {
         boxed(25.0, 4.0, -30.0, 6.0, 4.0, 6.0),
         // Market stall row.
         boxed(-28.0, 1.25, 20.0, 6.0, 1.25, 1.5),
+        // Raised sidewalk (0.2 m curb), climbable without jumping.
+        boxed(-25.0, 0.1, 35.0, 8.0, 0.1, 3.0),
+        // Planter wall (0.8 m): too tall to step onto, low enough to jump onto.
+        boxed(-25.0, 0.4, -40.0, 4.0, 0.4, 1.0),
+        // Staircase with 0.25 m risers up to a 0.75 m platform.
+        boxed(27.0, 0.125, 30.0, 1.0, 0.125, 3.0),
+        boxed(29.0, 0.25, 30.0, 1.0, 0.25, 3.0),
+        boxed(31.0, 0.375, 30.0, 1.0, 0.375, 3.0),
+        boxed(35.0, 0.375, 30.0, 3.0, 0.375, 3.0),
     ];
     WorldConfig {
-        name: "m01-test-yard".into(),
+        name: "m02-test-yard".into(),
         ground_half_extent: g,
         obstacles,
         spawn_points: vec![Vec3::new(-4.0, 0.0, 12.0), Vec3::new(4.0, 0.0, 12.0)],

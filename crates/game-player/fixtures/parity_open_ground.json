@@ -1,0 +1,3325 @@
+{
+  "movement": {
+    "airAcceleration": 6.0,
+    "capsuleHalfHeight": 0.55,
+    "capsuleRadius": 0.35,
+    "controllerOffset": 0.02,
+    "gravity": 20.0,
+    "groundAcceleration": 30.0,
+    "groundDeceleration": 40.0,
+    "jumpSpeed": 6.0,
+    "maxFallSpeed": 30.0,
+    "sprintSpeed": 7.0,
+    "stepHeight": 0.3,
+    "turnSpeed": 10.0,
+    "walkSpeed": 4.0
+  },
+  "start": [
+    0.0,
+    0.0,
+    25.0
+  ],
+  "steps": [
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 1,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00407,
+        24.96667
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -0.99998
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 2,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00276,
+        24.9
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -1.99997
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 3,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00125,
+        24.8
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -2.99995
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 4,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00293,
+        24.66667
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -3.99994
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 5,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00728,
+        24.53334
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 6,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00447,
+        24.40001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 7,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00703,
+        24.26667
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 8,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00373,
+        24.13334
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 9,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.0,
+        24.00001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 10,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00681,
+        23.86667
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 11,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00417,
+        23.73334
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 12,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00698,
+        23.60001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 13,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.0084,
+        23.46667
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 14,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00147,
+        23.33334
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 15,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.0,
+        23.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 16,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00947,
+        23.06667
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 17,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00545,
+        22.93334
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 18,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00723,
+        22.80001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 19,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00537,
+        22.66667
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 20,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01034,
+        22.53334
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 21,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00632,
+        22.40001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 22,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00854,
+        22.26667
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 23,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00813,
+        22.13334
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 24,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00541,
+        22.00001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 25,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01021,
+        21.86667
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 26,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00609,
+        21.73334
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 27,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.0082,
+        21.60001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 28,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00587,
+        21.46667
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 29,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        -0.0,
+        21.33334
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -4.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 30,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00743,
+        21.24445
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -2.66664
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 31,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00955,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        -1.33329
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 32,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00992,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 33,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00998,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 34,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.00999,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 35,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 36,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 37,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 38,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 39,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 40,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 41,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 42,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 43,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 44,
+        "sprint": false,
+        "yaw": 0.0
+      },
+      "position": [
+        0.0,
+        0.01,
+        21.20001
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": -0.33333,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 45,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        0.02751,
+        0.0,
+        21.18119
+      ],
+      "velocity": [
+        0.82534,
+        0.0,
+        -0.56465
+      ]
+    },
+    {
+      "facing": -0.66667,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 46,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        0.08253,
+        0.00422,
+        21.14355
+      ],
+      "velocity": [
+        1.65067,
+        0.0,
+        -1.1293
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 47,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        0.16507,
+        0.0,
+        21.08708
+      ],
+      "velocity": [
+        2.47601,
+        0.0,
+        -1.69395
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 48,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        0.27511,
+        0.01032,
+        21.0118
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 49,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        0.38516,
+        0.00456,
+        20.93651
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 50,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        0.4952,
+        0.0063,
+        20.86123
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 51,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        0.60525,
+        0.0,
+        20.78594
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 52,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        0.71529,
+        0.00624,
+        20.71066
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 53,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        0.82534,
+        0.00849,
+        20.63537
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 54,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        0.93538,
+        0.00766,
+        20.56009
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 55,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        1.04543,
+        0.00443,
+        20.4848
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 56,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        1.15547,
+        0.00248,
+        20.40952
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 57,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        1.26551,
+        0.00757,
+        20.33423
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 58,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        1.37556,
+        0.00693,
+        20.25895
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 59,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        1.4856,
+        0.00293,
+        20.18366
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 60,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        1.59565,
+        0.00701,
+        20.10838
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 61,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        1.70569,
+        0.01382,
+        20.03309
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 62,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        1.81574,
+        0.0102,
+        19.95781
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 63,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        1.92578,
+        0.00925,
+        19.88252
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 64,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        2.03583,
+        0.00309,
+        19.80724
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 65,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        2.14587,
+        0.01087,
+        19.73195
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 66,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        2.25592,
+        0.01157,
+        19.65667
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 67,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        2.36596,
+        0.00635,
+        19.58138
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 68,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        2.47601,
+        0.0,
+        19.5061
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 69,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        2.58605,
+        0.00983,
+        19.43081
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 70,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        2.6961,
+        0.00544,
+        19.35553
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 71,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        2.80614,
+        0.00915,
+        19.28024
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 72,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        2.91619,
+        0.00807,
+        19.20496
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 73,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        3.02623,
+        0.00576,
+        19.12967
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.9708,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 1.0,
+        "moveZ": 0.0,
+        "seq": 74,
+        "sprint": false,
+        "yaw": 0.6
+      },
+      "position": [
+        3.13628,
+        0.00422,
+        19.05439
+      ],
+      "velocity": [
+        3.30134,
+        0.0,
+        -2.25855
+      ]
+    },
+    {
+      "facing": -0.63746,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 75,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.23137,
+        0.0059,
+        18.94931
+      ],
+      "velocity": [
+        2.85281,
+        0.0,
+        -3.15233
+      ]
+    },
+    {
+      "facing": -0.30413,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 76,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.31151,
+        0.00722,
+        18.81444
+      ],
+      "velocity": [
+        2.40428,
+        0.0,
+        -4.04612
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 77,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.3767,
+        0.00833,
+        18.64977
+      ],
+      "velocity": [
+        1.95575,
+        0.0,
+        -4.9399
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 78,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.42694,
+        0.00742,
+        18.45532
+      ],
+      "velocity": [
+        1.50722,
+        0.0,
+        -5.83368
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 79,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.46223,
+        0.00498,
+        18.23107
+      ],
+      "velocity": [
+        1.05867,
+        0.0,
+        -6.72747
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 80,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.49534,
+        0.00956,
+        18.00247
+      ],
+      "velocity": [
+        0.99309,
+        0.0,
+        -6.8581
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 81,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.52844,
+        0.00463,
+        17.77386
+      ],
+      "velocity": [
+        0.99309,
+        0.0,
+        -6.8581
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 82,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.56154,
+        0.00975,
+        17.54526
+      ],
+      "velocity": [
+        0.99309,
+        0.0,
+        -6.8581
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 83,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.59464,
+        0.00919,
+        17.31666
+      ],
+      "velocity": [
+        0.99309,
+        0.0,
+        -6.8581
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": true,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 84,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.62775,
+        0.18696,
+        17.08805
+      ],
+      "velocity": [
+        0.99309,
+        5.33333,
+        -6.8581
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 85,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.66085,
+        0.34252,
+        16.85945
+      ],
+      "velocity": [
+        0.99309,
+        4.66667,
+        -6.8581
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 86,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.69395,
+        0.47585,
+        16.63085
+      ],
+      "velocity": [
+        0.99309,
+        4.0,
+        -6.8581
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 87,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.72706,
+        0.58696,
+        16.40224
+      ],
+      "velocity": [
+        0.99309,
+        3.33333,
+        -6.8581
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 88,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.76016,
+        0.67585,
+        16.17364
+      ],
+      "velocity": [
+        0.99309,
+        2.66667,
+        -6.8581
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 89,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.79326,
+        0.74252,
+        15.94503
+      ],
+      "velocity": [
+        0.99309,
+        2.0,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 90,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.82637,
+        0.78696,
+        15.71643
+      ],
+      "velocity": [
+        0.99309,
+        1.33333,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 91,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.85947,
+        0.80919,
+        15.48783
+      ],
+      "velocity": [
+        0.99309,
+        0.66667,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 92,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.89257,
+        0.80919,
+        15.25922
+      ],
+      "velocity": [
+        0.99309,
+        0.0,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 93,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.92567,
+        0.78696,
+        15.03062
+      ],
+      "velocity": [
+        0.99309,
+        -0.66667,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 94,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.95878,
+        0.74252,
+        14.80201
+      ],
+      "velocity": [
+        0.99309,
+        -1.33333,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 95,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        3.99188,
+        0.67585,
+        14.57341
+      ],
+      "velocity": [
+        0.99309,
+        -2.0,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": true,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 96,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        4.02498,
+        0.58696,
+        14.3448
+      ],
+      "velocity": [
+        0.9931,
+        -2.66667,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 97,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        4.05809,
+        0.47585,
+        14.1162
+      ],
+      "velocity": [
+        0.99309,
+        -3.33333,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 98,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        4.09119,
+        0.34252,
+        13.8876
+      ],
+      "velocity": [
+        0.99309,
+        -4.0,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 99,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        4.12429,
+        0.18696,
+        13.65899
+      ],
+      "velocity": [
+        0.99309,
+        -4.66667,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": false,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 100,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        4.1574,
+        0.00919,
+        13.43039
+      ],
+      "velocity": [
+        0.99309,
+        -5.33333,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 101,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        4.1905,
+        -0.0126,
+        13.20178
+      ],
+      "velocity": [
+        0.99309,
+        0.0,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 102,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        4.2236,
+        -0.0,
+        12.97318
+      ],
+      "velocity": [
+        0.99309,
+        0.0,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 103,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        4.2567,
+        0.00234,
+        12.74457
+      ],
+      "velocity": [
+        0.99309,
+        0.0,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": -0.7,
+        "moveZ": -0.7,
+        "seq": 104,
+        "sprint": true,
+        "yaw": -2.5
+      },
+      "position": [
+        4.28981,
+        0.00733,
+        12.51597
+      ],
+      "velocity": [
+        0.99309,
+        0.0,
+        -6.85813
+      ]
+    },
+    {
+      "facing": -0.47714,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 105,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.31816,
+        0.0109,
+        12.32036
+      ],
+      "velocity": [
+        0.85058,
+        0.0,
+        -5.86833
+      ]
+    },
+    {
+      "facing": -0.81047,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 106,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.34176,
+        0.00798,
+        12.15774
+      ],
+      "velocity": [
+        0.70807,
+        0.0,
+        -4.87853
+      ]
+    },
+    {
+      "facing": -1.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 107,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.36062,
+        0.01329,
+        12.02812
+      ],
+      "velocity": [
+        0.56557,
+        0.0,
+        -3.88873
+      ]
+    },
+    {
+      "facing": -1.47714,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 108,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.37472,
+        0.0,
+        11.93149
+      ],
+      "velocity": [
+        0.42306,
+        0.0,
+        -2.89893
+      ]
+    },
+    {
+      "facing": -1.81047,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 109,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.38407,
+        0.00936,
+        11.86785
+      ],
+      "velocity": [
+        0.28055,
+        0.0,
+        -1.90913
+      ]
+    },
+    {
+      "facing": -2.14381,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 110,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.38867,
+        0.01048,
+        11.8372
+      ],
+      "velocity": [
+        0.13804,
+        0.0,
+        -0.91933
+      ]
+    },
+    {
+      "facing": -2.47714,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 111,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.38852,
+        0.00135,
+        11.83955
+      ],
+      "velocity": [
+        -0.00446,
+        0.0,
+        0.07047
+      ]
+    },
+    {
+      "facing": -2.81047,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 112,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.38362,
+        0.00801,
+        11.8749
+      ],
+      "velocity": [
+        -0.14697,
+        0.0,
+        1.06027
+      ]
+    },
+    {
+      "facing": 3.13938,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 113,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.37397,
+        0.00812,
+        11.94323
+      ],
+      "velocity": [
+        -0.28948,
+        0.0,
+        2.05007
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 114,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.35957,
+        0.00765,
+        12.04456
+      ],
+      "velocity": [
+        -0.432,
+        0.0,
+        3.03987
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 115,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.34076,
+        0.00817,
+        12.17656
+      ],
+      "velocity": [
+        -0.56448,
+        0.0,
+        3.95997
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 116,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.32194,
+        0.0067,
+        12.30856
+      ],
+      "velocity": [
+        -0.56448,
+        0.0,
+        3.95997
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 117,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.30313,
+        0.0076,
+        12.44056
+      ],
+      "velocity": [
+        -0.56448,
+        0.0,
+        3.95997
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 118,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.28431,
+        0.0,
+        12.57256
+      ],
+      "velocity": [
+        -0.56448,
+        0.0,
+        3.95997
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 1.0,
+        "seq": 119,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.26549,
+        0.00758,
+        12.70455
+      ],
+      "velocity": [
+        -0.56448,
+        0.0,
+        3.95997
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 120,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.25295,
+        0.00954,
+        12.79255
+      ],
+      "velocity": [
+        -0.37632,
+        0.0,
+        2.63998
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 121,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.01043,
+        12.83655
+      ],
+      "velocity": [
+        -0.18817,
+        0.0,
+        1.31999
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 122,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00984,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 123,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00854,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 124,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 125,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 126,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 127,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 128,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 129,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 130,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 131,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 132,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 133,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 134,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 135,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 136,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 137,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 138,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 139,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 140,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 141,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 142,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 143,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 144,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 145,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 146,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 147,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 148,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 149,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.00841,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "facing": 3.0,
+      "grounded": true,
+      "input": {
+        "jump": false,
+        "moveX": 0.0,
+        "moveZ": 0.0,
+        "seq": 150,
+        "sprint": false,
+        "yaw": 3.0
+      },
+      "position": [
+        4.24668,
+        0.0,
+        12.83655
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "tickRate": 30.0
+}

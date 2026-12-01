@@ -18,7 +18,10 @@ pub use messages::*;
 pub use validate::InputError;
 
 /// Protocol version spoken by this build. Bumped on any incompatible change.
-pub const PROTOCOL_VERSION: u16 = 1;
+///
+/// v2 (M02): `input.yaw` is the camera yaw; entity `rotation` is the
+/// character's facing, which the server turns towards the movement direction.
+pub const PROTOCOL_VERSION: u16 = 2;
 
 /// Maximum accepted size of a single client→server message, in bytes.
 pub const MAX_CLIENT_MESSAGE_BYTES: usize = 4096;

@@ -10,6 +10,7 @@ export class Controls {
   /** Camera pitch (radians above horizontal). */
   pitch = 0.35;
   private keys = new Set<string>();
+  private zoomDelta = 0;
   private disposers: Array<() => void> = [];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -27,18 +28,31 @@ export class Controls {
       this.yaw = wrapAngle(this.yaw - e.movementX * MOUSE_SENSITIVITY);
       this.pitch = Math.min(MAX_PITCH, Math.max(MIN_PITCH, this.pitch + e.movementY * MOUSE_SENSITIVITY));
     };
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      this.zoomDelta += Math.sign(e.deltaY) * 0.12;
+    };
     window.addEventListener("keydown", down);
+    canvas.addEventListener("wheel", wheel, { passive: false });
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
     canvas.addEventListener("click", click);
     document.addEventListener("mousemove", move);
     this.disposers.push(
       () => window.removeEventListener("keydown", down),
+      () => canvas.removeEventListener("wheel", wheel),
       () => window.removeEventListener("keyup", up),
       () => window.removeEventListener("blur", blur),
       () => canvas.removeEventListener("click", click),
       () => document.removeEventListener("mousemove", move),
     );
+  }
+
+  /** Accumulated wheel zoom since the last call (log-scale units). */
+  consumeZoom(): number {
+    const z = this.zoomDelta;
+    this.zoomDelta = 0;
+    return z;
   }
 
   get pointerLocked(): boolean {

@@ -106,7 +106,8 @@ pub struct Input {
     pub move_x: f32,
     /// Forward axis, −1 (back) … +1 (forward).
     pub move_z: f32,
-    /// Facing in radians about +Y; 0 faces −Z.
+    /// Camera yaw in radians about +Y (0 looks along −Z). Movement axes are
+    /// relative to it; the server turns the character towards the result.
     pub yaw: f32,
     pub jump: bool,
     pub sprint: bool,
