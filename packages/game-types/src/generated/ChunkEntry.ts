@@ -12,4 +12,9 @@ render: string, renderSha256: string,
 /**
  * Collision JSON, a plain file name relative to the manifest.
  */
-collision: string, collisionSha256: string, triangles: number, };
+collision: string, collisionSha256: string, triangles: number, 
+/**
+ * Simplified render mesh for distant viewing (no sidewalks, markings,
+ * props, vegetation or contact shadows).
+ */
+lod1: string, lod1Sha256: string, lod1Triangles: number, };

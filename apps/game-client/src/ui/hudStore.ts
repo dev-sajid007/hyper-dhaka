@@ -1,5 +1,6 @@
 // Tiny external store bridging the game loop to React. The game publishes at
 // a low rate (a few Hz); React never runs inside the per-frame loop.
+import type { PresetName } from "../engine/graphics";
 import type { ConnectionState } from "../network/connection";
 
 export interface HudState {
@@ -18,6 +19,9 @@ export interface HudState {
   chunks: string;
   attribution: string | null;
   mapName: string | null;
+  preset: PresetName | null;
+  /** Fraction of native resolution being rendered. */
+  renderScale: number;
 }
 
 export class HudStore {
@@ -37,6 +41,17 @@ export class HudStore {
     chunks: "—",
     attribution: null,
     mapName: null,
+    preset: null,
+    renderScale: 1,
+  };
+  private presetListener: ((p: PresetName) => void) | null = null;
+
+  onPreset(fn: (p: PresetName) => void): void {
+    this.presetListener = fn;
+  }
+
+  requestPreset = (p: PresetName): void => {
+    this.presetListener?.(p);
   };
   private listeners = new Set<() => void>();
 

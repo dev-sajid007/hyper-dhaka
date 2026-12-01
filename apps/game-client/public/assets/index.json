@@ -1,0 +1,107 @@
+{
+  "generator": "hyper-dhaka game-assets 1",
+  "textures": {
+    "asphalt": {
+      "albedo": "textures/asphalt.png",
+      "normal": "textures/asphalt_n.png",
+      "widthM": 5.0,
+      "heightM": 5.0
+    },
+    "concrete": {
+      "albedo": "textures/concrete.png",
+      "normal": "textures/concrete_n.png",
+      "widthM": 4.0,
+      "heightM": 4.0
+    },
+    "facade_office": {
+      "albedo": "textures/facade_office.png",
+      "normal": "textures/facade_office_n.png",
+      "widthM": 6.0,
+      "heightM": 3.2
+    },
+    "facade_plain": {
+      "albedo": "textures/facade_plain.png",
+      "normal": "textures/facade_plain_n.png",
+      "widthM": 6.0,
+      "heightM": 3.2
+    },
+    "facade_residential": {
+      "albedo": "textures/facade_residential.png",
+      "normal": "textures/facade_residential_n.png",
+      "widthM": 6.0,
+      "heightM": 3.2
+    },
+    "facade_shop": {
+      "albedo": "textures/facade_shop.png",
+      "normal": "textures/facade_shop_n.png",
+      "widthM": 12.0,
+      "heightM": 3.2
+    },
+    "grass": {
+      "albedo": "textures/grass.png",
+      "normal": "textures/grass_n.png",
+      "widthM": 4.0,
+      "heightM": 4.0
+    },
+    "ground": {
+      "albedo": "textures/ground.png",
+      "normal": "textures/ground_n.png",
+      "widthM": 6.0,
+      "heightM": 6.0
+    },
+    "pavers": {
+      "albedo": "textures/pavers.png",
+      "normal": "textures/pavers_n.png",
+      "widthM": 2.4,
+      "heightM": 2.4
+    },
+    "roof": {
+      "albedo": "textures/roof.png",
+      "normal": "textures/roof_n.png",
+      "widthM": 6.0,
+      "heightM": 6.0
+    }
+  },
+  "sky": "sky/sky.hdr",
+  "skyInfo": {
+    "sunDirection": [
+      -0.450948,
+      -0.7816432,
+      -0.43090588
+    ],
+    "sunColor": [
+      1.0,
+      0.93,
+      0.82
+    ],
+    "sunIntensity": 3.2,
+    "horizonColor": [
+      0.78,
+      0.8,
+      0.8
+    ]
+  },
+  "sha256": {
+    "sky/sky.hdr": "230d8820da03f4e32f57ec514f035824dce99b547517a3b4f7ab543248c63172",
+    "textures/asphalt.png": "65113416a4c0e931cf6445b6665a5616ffa826b4b58cced15287ef6b929f7d07",
+    "textures/asphalt_n.png": "0ad1c3a53a12b55cd45c777c97e95a4f8e8d1b2626861711f173d57db5da6816",
+    "textures/concrete.png": "2158b6d5228f42613803a397fff6d6c4866135157dcec650f2fca9c74c06e849",
+    "textures/concrete_n.png": "3e9ebaf9a797c1cc7d77a4607197be2cb6c1e15a8663e82d6a83520cc6e356df",
+    "textures/facade_office.png": "c15115ad4aed493a9513d5f92f1b6d488dd54414ae803276a654898b9f295ad4",
+    "textures/facade_office_n.png": "dc896ee1baa4ab0fc5ec6fe9405afdccc630fab9ead6f5c14990e01dcbe92bb9",
+    "textures/facade_plain.png": "b39ea9135e59ce2c13ac9a55aea06ff188cb6ae1ba22f6003e0690d9860ec39d",
+    "textures/facade_plain_n.png": "1115070b1357cd19087227c1ee8573bb87ba6910e3e25c9cc921aa7ba2f8c942",
+    "textures/facade_residential.png": "ff614bca0b16eacadf512d867eaef6e0912c4211b211fdb3e28aa35e79560444",
+    "textures/facade_residential_n.png": "727cc44408e422e2ae0cd704d4be995b1eea2f4fbccffb04615324b77241de27",
+    "textures/facade_shop.png": "ef9007f502980f88901a40e3d7bd09e89eab3e0d0c61884a064945a5ae3692a4",
+    "textures/facade_shop_n.png": "b04a996189abbbbfe5d6e08e9b6540349a7daa6172c5799fc23ae7d0e2a68cba",
+    "textures/grass.png": "4bc458915fc00360dcc67114f12966e0bf98c2f6259d915d629b9d2049e307fd",
+    "textures/grass_n.png": "cae60f1fd049e7fb596598b052cb53770e9b4f81ce13854dbb4a22b996a49080",
+    "textures/ground.png": "7693771f220f43da21b610c05b0708e9fff5a49583862be3e03f0c6a85006fbc",
+    "textures/ground_n.png": "ecb875d74252c18702d76e54d5ff342980c2bd765faa972eb2e2e3a47c75423a",
+    "textures/pavers.png": "975edac6b28e665f25c9f04790662835362da55e86d225cd0e3c259c50e07e3f",
+    "textures/pavers_n.png": "c150b65eddfc9d5e8ba79ef66f3ebc804271693c7cd8ee1e68f753c0ab6339e2",
+    "textures/roof.png": "50038fa6c31381069fec82bcc6c0be20f2494661bb6405b3ab5b3633dfc25645",
+    "textures/roof_n.png": "7d4f3d8e7ffaed63cf22485e6f61d273c1c6237473b31653938e311456d129cc"
+  }
+}

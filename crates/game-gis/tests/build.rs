@@ -46,6 +46,10 @@ fn build_is_deterministic_and_loads() {
     let mb = build_into(&b);
     assert_eq!(ma, mb, "two builds differ");
     assert_eq!(ma.chunks.len(), 16, "512 m district in 128 m chunks");
+    for c in &ma.chunks {
+        assert!(c.lod1_triangles > 0 && c.lod1_triangles < c.triangles, "LOD1 of {},{} is not simpler", c.x, c.z);
+        assert_ne!(c.lod1, c.render);
+    }
 
     let loaded = load_map(&a).expect("generated map validates");
     assert!(loaded.prisms.len() > 500, "expected buildings, got {} prisms", loaded.prisms.len());

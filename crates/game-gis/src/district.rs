@@ -4,10 +4,12 @@ use std::collections::{BTreeMap, HashMap};
 
 use game_protocol::{Prism, Vec3};
 use game_world::geometry::{
-    centroid, closest_on_segment, dist, distance_to_boundary, ensure_ccw, point_in_polygon, signed_area, simplify, P2,
+    centroid, closest_on_segment, cross, dist, distance_to_boundary, ensure_ccw, point_in_polygon, signed_area,
+    simplify, P2,
 };
+use game_world::surfaces::{self, FLOOR_HEIGHT};
 
-use crate::mesh::{circle, oriented_rect, shade, Layer, MeshSet, Rgb};
+use crate::mesh::{circle, oriented_rect, rgb8, rgba8, shade, Layer, MeshSet, Rgb, Vert};
 use crate::osm::{OsmData, Way};
 use crate::proj::LocalFrame;
 
@@ -17,21 +19,24 @@ const Y_ROAD: f32 = 0.020;
 const Y_FOOTWAY: f32 = 0.022;
 const Y_MARKING: f32 = 0.026;
 const Y_SIDEWALK: f32 = 0.05;
-const FLOOR_HEIGHT: f64 = 3.2;
 
-const ASPHALT: Rgb = [0.24, 0.245, 0.25];
-const PAVING: Rgb = [0.6, 0.57, 0.52];
-const SIDEWALK: Rgb = [0.66, 0.64, 0.6];
-const CURB: Rgb = [0.75, 0.74, 0.7];
+// Textured layers use vertex colours as tints over the generated textures.
+const ASPHALT: Rgb = [1.0, 1.0, 1.0];
+const PARKING: Rgb = [1.0, 0.98, 0.95];
+const PAVING: Rgb = [0.92, 0.9, 0.88];
+const SIDEWALK: Rgb = [1.0, 1.0, 1.0];
+const CURB: Rgb = [1.0, 1.0, 1.0];
 const MARKING: Rgb = [0.92, 0.9, 0.82];
-const CONCRETE: Rgb = [0.7, 0.69, 0.66];
-const GRASS: Rgb = [0.36, 0.5, 0.27];
-const WOOD: Rgb = [0.27, 0.42, 0.22];
+const CONCRETE: Rgb = [1.0, 1.0, 1.0];
+const GRASS: Rgb = [1.0, 1.0, 1.0];
+const WOOD: Rgb = [0.72, 0.84, 0.7];
 const WATER: Rgb = [0.24, 0.42, 0.5];
-const FIELD: Rgb = [0.4, 0.56, 0.3];
-const GLASS: Rgb = [0.2, 0.25, 0.3];
-const SHUTTER: Rgb = [0.46, 0.48, 0.5];
+const FIELD: Rgb = [0.95, 1.0, 0.9];
 const TANK: Rgb = [0.1, 0.1, 0.11];
+/// Darkening at the foot of walls (baked ambient occlusion).
+const WALL_AO: f32 = 0.6;
+const CONTACT_SHADOW_WIDTH: f64 = 1.4;
+const CONTACT_SHADOW_STRENGTH: f32 = 0.42;
 const TRUNK: Rgb = [0.35, 0.26, 0.18];
 
 const FACADES: [Rgb; 10] = [
@@ -314,7 +319,7 @@ pub fn generate(osm: &OsmData, spec: &Spec) -> Result<District, GenError> {
     let islands = roundabout_islands(&mut g, &roads);
 
     let mut building_grid = PolyGrid::new(16.0);
-    buildings(&mut g, &mut building_grid);
+    buildings(&mut g, &mut building_grid, &road_grid);
     sidewalks(&mut g, &roads, &road_grid, &building_grid);
     metro(&mut g, &road_grid);
 
@@ -376,23 +381,24 @@ fn junction_points(g: &Generator, roads: &[Road]) -> Vec<P2> {
 fn areas(g: &mut Generator, road_grid: &SegGrid) {
     let ways: Vec<&Way> = g.osm.ways.iter().collect();
     for w in ways {
-        let (color, y_off, trees) = match (w.tag("leisure"), w.tag("landuse"), w.tag("natural"), w.tag("amenity")) {
-            (Some("park" | "garden" | "playground"), _, _, _) | (_, Some("grass" | "recreation_ground"), _, _) => {
-                (GRASS, 0.0, true)
-            }
-            (_, _, Some("wood" | "scrub" | "grassland"), _) => (WOOD, 0.0, true),
-            (Some("pitch"), _, _, _) => (FIELD, 0.001, false),
-            (Some("stadium"), _, _, _) => (FIELD, 0.0, false),
-            (Some("swimming_pool"), _, _, _) | (_, _, Some("water"), _) => (WATER, 0.003, false),
-            (_, _, _, Some("parking")) => (shade(ASPHALT, 1.3), 0.0, false),
-            _ => continue,
-        };
+        let (layer, color, y_off, trees) =
+            match (w.tag("leisure"), w.tag("landuse"), w.tag("natural"), w.tag("amenity")) {
+                (Some("park" | "garden" | "playground"), _, _, _) | (_, Some("grass" | "recreation_ground"), _, _) => {
+                    (Layer::Grass, GRASS, 0.0, true)
+                }
+                (_, _, Some("wood" | "scrub" | "grassland"), _) => (Layer::Grass, WOOD, 0.0, true),
+                (Some("pitch"), _, _, _) => (Layer::Grass, FIELD, 0.001, false),
+                (Some("stadium"), _, _, _) => (Layer::Grass, FIELD, 0.0, false),
+                (Some("swimming_pool"), _, _, _) | (_, _, Some("water"), _) => (Layer::Water, WATER, 0.003, false),
+                (_, _, _, Some("parking")) => (Layer::Roads, PARKING, 0.0, false),
+                _ => continue,
+            };
         if w.tag("building").is_some() {
             continue;
         }
         let Some(poly) = g.polygon(w) else { continue };
         g.stats.areas += 1;
-        g.mesh.flat_polygon(Layer::Ground, &poly, Y_AREA + y_off, color);
+        g.mesh.flat_polygon(layer, &poly, Y_AREA + y_off, color);
         if trees {
             plant_trees(g, w.id, &poly, road_grid);
         }
@@ -413,7 +419,7 @@ fn plant_trees(g: &mut Generator, id: i64, poly: &[P2], road_grid: &SegGrid) {
         while z < hi[1] {
             k += 1;
             let h = hash(id * 1000 + k, 7);
-            let p = [x + (unit(h) - 0.5) * 4.0, z + (unit(h >> 7) - 0.5) * 4.0];
+            let p = [x + (unit(h) - 0.5) * 4.0, z + (unit(h.rotate_left(7)) - 0.5) * 4.0];
             if point_in_polygon(p, poly) && distance_to_boundary(p, poly) > 1.5 && road_grid.clearance(p, None) > 1.5 {
                 tree(g, p, h);
             }
@@ -426,11 +432,11 @@ fn plant_trees(g: &mut Generator, id: i64, poly: &[P2], road_grid: &SegGrid) {
 fn tree(g: &mut Generator, p: P2, h: u64) {
     g.stats.trees += 1;
     g.mesh.anchor = Some(p);
-    let height = 4.0 + unit(h >> 13) * 3.0;
-    let r = 1.6 + unit(h >> 19) * 1.0;
-    let trunk = oriented_rect(p[0], p[1], 0.18, 0.18, unit(h >> 23));
+    let height = 4.0 + unit(h.rotate_left(13)) * 3.0;
+    let r = 1.6 + unit(h.rotate_left(19)) * 1.0;
+    let trunk = oriented_rect(p[0], p[1], 0.18, 0.18, unit(h.rotate_left(23)));
     g.mesh.prism(Layer::Vegetation, Layer::Vegetation, &trunk, 0.0, (height * 0.45) as f32, TRUNK, TRUNK);
-    let green = shade([0.22, 0.45, 0.2], 0.85 + unit(h >> 29) as f32 * 0.3);
+    let green = shade([0.22, 0.45, 0.2], 0.85 + unit(h.rotate_left(29)) as f32 * 0.3);
     let crown = circle(p[0], p[1], r, 7);
     g.mesh.prism(
         Layer::Vegetation,
@@ -605,7 +611,7 @@ fn roundabout_islands(g: &mut Generator, roads: &[Road]) -> Vec<Vec<P2>> {
         let island = circle(c[0], c[1], ir, 32);
         let top = 0.25;
         g.mesh.anchor = Some(c);
-        g.mesh.prism(Layer::Sidewalks, Layer::Ground, &island, 0.0, top as f32, CURB, GRASS);
+        g.mesh.prism(Layer::Sidewalks, Layer::Grass, &island, 0.0, top as f32, CURB, GRASS);
         // A small central plinth with a lamp-post-like column.
         let plinth = circle(c[0], c[1], (ir * 0.25).clamp(1.0, 3.0), 12);
         g.mesh.prism(Layer::Props, Layer::Props, &plinth, top as f32, 1.2, CONCRETE, shade(CONCRETE, 1.1));
@@ -634,7 +640,26 @@ fn building_levels(w: &Way, area: f64, seed: u64) -> f64 {
     }
 }
 
-fn buildings(g: &mut Generator, grid: &mut PolyGrid) {
+fn facade_style(kind: &str, levels: f64, seed: u64) -> Layer {
+    let office_roll = unit(seed.rotate_left(5));
+    match kind {
+        "construction" | "industrial" | "warehouse" | "grandstand" | "train_station" | "mosque" | "church"
+        | "temple" => Layer::FacadePlain,
+        "commercial" | "retail" | "office" | "hospital" | "college" | "school"
+            if levels >= 4.0 && office_roll < 0.6 =>
+        {
+            Layer::FacadeOffice
+        }
+        _ if levels >= 9.0 && office_roll < 0.5 => Layer::FacadeOffice,
+        _ => Layer::FacadeResidential,
+    }
+}
+
+fn tile_of(layer: Layer) -> surfaces::Tile {
+    layer.tile().unwrap_or(surfaces::FACADE_PLAIN)
+}
+
+fn buildings(g: &mut Generator, grid: &mut PolyGrid, road_grid: &SegGrid) {
     let ways: Vec<&Way> = g.osm.ways.iter().filter(|w| w.tag("building").is_some_and(|b| b != "no")).collect();
     for w in ways {
         let Some(poly) = g.polygon(w) else {
@@ -643,8 +668,8 @@ fn buildings(g: &mut Generator, grid: &mut PolyGrid) {
         };
         let area = signed_area(&poly);
         let seed = hash(w.id, 1);
-        // Keep the whole building (walls, windows, roof, props) in one chunk,
-        // the same chunk export assigns its collision prism to.
+        // Keep the whole building (walls, roof, props, contact shadow) in one
+        // chunk, the same chunk export assigns its collision prism to.
         g.mesh.anchor = Some(centroid(&poly));
         let layer_tag = w.tag("layer").and_then(|l| l.parse::<i32>().ok()).unwrap_or(0);
         let kind = w.tag("building").unwrap_or("yes");
@@ -657,24 +682,29 @@ fn buildings(g: &mut Generator, grid: &mut PolyGrid) {
         let top = base + height.max(2.5);
         let mut wall = FACADES[(seed % FACADES.len() as u64) as usize];
         if kind == "construction" {
-            wall = [0.62, 0.6, 0.57];
+            wall = [0.82, 0.8, 0.77];
         } else if kind == "mosque" {
-            wall = [0.95, 0.94, 0.9];
+            wall = [1.0, 0.99, 0.96];
         } else if kind == "train_station" {
-            wall = [0.82, 0.83, 0.85];
+            wall = [0.92, 0.93, 0.95];
         }
-        let weather = 0.88 + unit(seed >> 17) as f32 * 0.12;
-        let wall = shade(wall, weather);
-        let n = poly.len();
-        for i in 0..n {
-            g.mesh.wall(Layer::Buildings, poly[i], poly[(i + 1) % n], base as f32, top as f32, shade(wall, 0.84), wall);
-        }
-        g.mesh.flat_polygon(Layer::Roofs, &poly, top as f32, shade(wall, 0.78));
-        if base > 0.5 {
-            g.mesh.ceiling_polygon(Layer::Buildings, &poly, base as f32, shade(wall, 0.6));
-        }
-        if kind != "construction" {
-            window_bands(g, &poly, base, levels, kind, seed);
+        let weather = 0.9 + unit(seed.rotate_left(17)) as f32 * 0.1;
+        let style = facade_style(kind, levels, seed);
+        // Glass and concrete take only a hint of the palette.
+        let tint = match style {
+            Layer::FacadeOffice => shade(mix3(wall, [1.0; 3], 0.75), weather),
+            _ => shade(wall, weather),
+        };
+        let grounded = base < 0.5;
+        let shops = grounded
+            && style != Layer::FacadePlain
+            && !matches!(kind, "house" | "school" | "college" | "hospital" | "apartments_private");
+        facade_walls(g, &poly, base, top, style, tint, shops, road_grid);
+        g.mesh.flat_polygon(Layer::Roofs, &poly, top as f32, shade([0.95, 0.94, 0.92], weather));
+        if !grounded {
+            g.mesh.ceiling_polygon(style, &poly, base as f32, shade(tint, 0.6));
+        } else {
+            contact_shadow(&mut g.mesh, &poly, CONTACT_SHADOW_WIDTH, CONTACT_SHADOW_STRENGTH);
         }
         roof_props(g, &poly, top, area, seed);
         g.mesh.anchor = None;
@@ -688,30 +718,116 @@ fn buildings(g: &mut Generator, grid: &mut PolyGrid) {
     }
 }
 
-fn window_bands(g: &mut Generator, poly: &[P2], base: f64, levels: f64, kind: &str, seed: u64) {
+fn mix3(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+/// Façade walls: UVs run continuously around the perimeter in façade tiles
+/// (one tile = one bay group × one storey). The ground storey becomes a
+/// shopfront on edges that face a road. Wall feet are darkened (baked AO).
+#[allow(clippy::too_many_arguments)]
+fn facade_walls(
+    g: &mut Generator,
+    poly: &[P2],
+    base: f64,
+    top: f64,
+    style: Layer,
+    tint: Rgb,
+    shops: bool,
+    road_grid: &SegGrid,
+) {
     let n = poly.len();
-    let floors = levels.round().max(1.0) as usize;
-    let shopfront = !matches!(
-        kind,
-        "house" | "mosque" | "church" | "school" | "college" | "hospital" | "train_station" | "grandstand"
-    );
-    let glass = shade(GLASS, 0.9 + unit(seed >> 31) as f32 * 0.25);
+    let mut along = 0.0;
+    let ground_top = (base + FLOOR_HEIGHT).min(top);
+    let v = |y: f64| (-(y - base) / FLOOR_HEIGHT) as f32;
+    let ao = if base < 0.5 { WALL_AO } else { 1.0 };
     for i in 0..n {
         let (a, b) = (poly[i], poly[(i + 1) % n]);
         let len = dist(a, b);
-        if len < 3.0 {
+        if len < 1e-3 {
             continue;
         }
-        let d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-        let out = [d[1] * 0.04, -d[0] * 0.04];
-        let inset = 0.45;
-        let a2 = [a[0] + d[0] * inset + out[0], a[1] + d[1] * inset + out[1]];
-        let b2 = [b[0] - d[0] * inset + out[0], b[1] - d[1] * inset + out[1]];
-        for f in 0..floors {
-            let y = base + f as f64 * FLOOR_HEIGHT;
-            let (y0, y1, color) =
-                if f == 0 && shopfront { (y + 0.15, y + 2.7, SHUTTER) } else { (y + 1.0, y + 2.15, glass) };
-            g.mesh.wall(Layer::Windows, a2, b2, y0 as f32, y1 as f32, color, color);
+        let out = [(b[1] - a[1]) as f32, 0.0, -(b[0] - a[0]) as f32];
+        let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        let shop_edge = shops && len >= 2.5 && road_grid.clearance(mid, None) < 4.0;
+        let ground_layer = if shop_edge { Layer::FacadeShop } else { style };
+        let ground_tint = if shop_edge { [1.0; 3] } else { tint };
+        let u = |layer: Layer| {
+            let w = tile_of(layer).width;
+            [(along / w) as f32, ((along + len) / w) as f32]
+        };
+        g.mesh.wall_uv(
+            ground_layer,
+            a,
+            b,
+            base as f32,
+            ground_top as f32,
+            u(ground_layer),
+            [0.0, v(ground_top)],
+            rgb8(shade(ground_tint, ao)),
+            rgb8(ground_tint),
+            out,
+        );
+        if top > ground_top + 1e-3 {
+            g.mesh.wall_uv(
+                style,
+                a,
+                b,
+                ground_top as f32,
+                top as f32,
+                u(style),
+                [v(ground_top), v(top)],
+                rgb8(tint),
+                rgb8(tint),
+                out,
+            );
+        }
+        along += len;
+    }
+}
+
+/// Soft dark ring on the ground around a CCW footprint (baked contact AO).
+/// Rendered with multiply blending, so the colour *is* the darkening:
+/// `1 − strength` at the wall fading to white (no effect) at `width`.
+pub fn contact_shadow(mesh: &mut MeshSet, poly: &[P2], width: f64, strength: f32) {
+    let n = poly.len();
+    let y = 0.008_f32;
+    let inner = rgba8([1.0 - strength; 3], 1.0);
+    let outer = rgba8([1.0; 3], 1.0);
+    let vert = |p: P2, c: [u8; 4]| Vert { p: [p[0] as f32, y, p[1] as f32], c, uv: [0.0, 0.0] };
+    let up = [0.0, 1.0, 0.0];
+    let normal = |a: P2, b: P2| {
+        let l = dist(a, b).max(1e-9);
+        [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]
+    };
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        if dist(a, b) < 1e-3 {
+            continue;
+        }
+        let nn = normal(a, b);
+        let off = |p: P2| [p[0] + nn[0] * width, p[1] + nn[1] * width];
+        mesh.quad_verts(
+            Layer::ContactShadow,
+            [vert(a, inner), vert(b, inner), vert(off(b), outer), vert(off(a), outer)],
+            up,
+        );
+        // Rounded fill at convex corners.
+        let c = poly[(i + 2) % n];
+        if cross(a, b, c) > 0.0 {
+            let n2 = normal(b, c);
+            let (a0, a1) = (nn[1].atan2(nn[0]), n2[1].atan2(n2[0]));
+            let mut sweep = a1 - a0;
+            while sweep < 0.0 {
+                sweep += std::f64::consts::TAU;
+            }
+            let steps = ((sweep / 0.4).ceil() as usize).max(1);
+            for k in 0..steps {
+                let (t0, t1) = (a0 + sweep * k as f64 / steps as f64, a0 + sweep * (k + 1) as f64 / steps as f64);
+                let p0 = [b[0] + t0.cos() * width, b[1] + t0.sin() * width];
+                let p1 = [b[0] + t1.cos() * width, b[1] + t1.sin() * width];
+                mesh.tri_verts(Layer::ContactShadow, [vert(b, inner), vert(p0, outer), vert(p1, outer)], up);
+            }
         }
     }
 }
@@ -723,7 +839,7 @@ fn roof_props(g: &mut Generator, poly: &[P2], top: f64, area: f64, seed: u64) {
     }
     // Black plastic water tanks are a Dhaka rooftop signature.
     if !seed.is_multiple_of(3) {
-        let off = [(unit(seed >> 3) - 0.5) * 2.0, (unit(seed >> 9) - 0.5) * 2.0];
+        let off = [(unit(seed.rotate_left(3)) - 0.5) * 2.0, (unit(seed.rotate_left(9)) - 0.5) * 2.0];
         let p = [c[0] + off[0], c[1] + off[1]];
         if point_in_polygon(p, poly) && distance_to_boundary(p, poly) > 1.0 {
             g.mesh.prism(
@@ -875,6 +991,7 @@ fn metro(g: &mut Generator, road_grid: &SegGrid) {
                 let fp = oriented_rect(p[0], p[1], 0.9, 1.2, yaw_of(d));
                 g.mesh.anchor = Some(p);
                 g.mesh.prism(Layer::Metro, Layer::Metro, &fp, 0.0, deck_bottom as f32, shade(CONCRETE, 0.95), CONCRETE);
+                contact_shadow(&mut g.mesh, &fp, 0.9, 0.38);
                 // Pier cap.
                 g.mesh.oriented_box(
                     Layer::Metro,
@@ -944,6 +1061,35 @@ mod tests {
         assert_eq!(pts.last(), Some(&[20.0, 3.0]));
         assert!(pts.windows(2).all(|s| dist(s[0], s[1]) <= 8.0 + 1e-9));
         assert_eq!(pts.len(), 3 + 1 + 1); // 20 m → 3 pieces, 3 m → 1 piece, plus the end point
+    }
+
+    #[test]
+    fn contact_shadow_fades_outwards_and_wraps_corners() {
+        let mut m = MeshSet::default();
+        let sq = vec![[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]];
+        contact_shadow(&mut m, &sq, 1.0, 0.5);
+        let tris = &m.layers[&Layer::ContactShadow];
+        // 4 edge quads (8 tris) + 4 convex corners with ≥ 4 fan triangles each.
+        assert!(tris.len() >= 8 + 16, "{}", tris.len());
+        for t in tris {
+            assert!(t.n[1] > 0.99);
+            for v in &t.v {
+                let p = [f64::from(v.p[0]), f64::from(v.p[2])];
+                let on_wall = distance_to_boundary(p, &sq) < 1e-4;
+                assert_eq!(v.c[0] < 255, on_wall, "shade {} at {p:?}", v.c[0]);
+                assert_eq!(v.c[3], 255);
+                assert!(!point_in_polygon([p[0] + 1e-3 * (p[0] - 2.0), p[1] + 1e-3 * (p[1] - 2.0)], &sq) || on_wall);
+            }
+        }
+    }
+
+    #[test]
+    fn facade_styles() {
+        assert_eq!(facade_style("construction", 5.0, 1), Layer::FacadePlain);
+        assert_eq!(facade_style("mosque", 2.0, 1), Layer::FacadePlain);
+        assert_eq!(facade_style("apartments", 5.0, 1), Layer::FacadeResidential);
+        let offices = (0..200).filter(|s| facade_style("commercial", 6.0, hash(*s, 1)) == Layer::FacadeOffice).count();
+        assert!((80..160).contains(&offices), "{offices}");
     }
 
     #[test]

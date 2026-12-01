@@ -3,6 +3,7 @@
 
 pub mod geometry;
 pub mod map;
+pub mod surfaces;
 
 pub use map::{load_map, sha256_hex, LoadedMap, MapError};
 

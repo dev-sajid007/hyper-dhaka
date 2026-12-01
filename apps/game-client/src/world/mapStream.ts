@@ -1,16 +1,15 @@
 // Chunk streaming for generated maps: validates the manifest, loads chunks
-// near the player (render GLB + collision prisms, both checksum-verified),
-// and unloads distant ones.
+// near the player (render GLB + collision prisms, all checksum-verified),
+// picks full detail (LOD0) or the distant mesh (LOD1) by distance, and
+// unloads chunks that fall out of range.
 import "@babylonjs/loaders/glTF";
-import { Color3, LoadAssetContainerAsync, StandardMaterial, type AssetContainer, type Scene } from "@babylonjs/core";
+import { LoadAssetContainerAsync, type AbstractMesh, type AssetContainer, type Material, type Scene } from "@babylonjs/core";
 import type { ChunkCollision, ChunkEntry, MapManifest, MapRef } from "@hyper-dhaka/game-types";
 import { toCollisionPrism, type CollisionPrism } from "../player/movement";
 
-export const MAP_FORMAT_VERSION = 1;
-/** Start loading chunks whose nearest edge is within this distance (m). */
-export const LOAD_RADIUS = 200;
-/** Unload chunks once they are farther than this (m). */
-export const UNLOAD_RADIUS = 260;
+export const MAP_FORMAT_VERSION = 2;
+/** Extra distance before unloading or downgrading, to avoid thrashing (m). */
+export const HYSTERESIS = 40;
 const MAX_CONCURRENT = 2;
 const SAFE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -31,8 +30,12 @@ export function validateManifest(m: unknown): MapManifest {
   if (!Array.isArray(o.chunks)) return fail("chunks");
   for (const c of o.chunks) {
     if (!Number.isInteger(c.x) || !Number.isInteger(c.z)) fail("chunk coordinates");
-    if (!SAFE_NAME.test(c.render) || !SAFE_NAME.test(c.collision)) fail(`unsafe file name in chunk ${c.x},${c.z}`);
-    if (!SHA256.test(c.renderSha256) || !SHA256.test(c.collisionSha256)) fail("checksum format");
+    if (![c.render, c.collision, c.lod1].every((n) => typeof n === "string" && SAFE_NAME.test(n))) {
+      fail(`unsafe file name in chunk ${c.x},${c.z}`);
+    }
+    if (![c.renderSha256, c.collisionSha256, c.lod1Sha256].every((h) => typeof h === "string" && SHA256.test(h))) {
+      fail("checksum format");
+    }
   }
   return o as MapManifest;
 }
@@ -68,12 +71,43 @@ async function fetchVerified(url: URL, sha: string): Promise<ArrayBuffer> {
 
 export async function fetchManifest(apiBase: string, ref: MapRef): Promise<{ manifest: MapManifest; base: URL }> {
   const url = resolveMapUrl(apiBase, ref);
-  const res = await fetch(url);
+  // Chunk files are content-hashed and immutable; the manifest is not, so
+  // always revalidate it.
+  const res = await fetch(url, { cache: "no-cache" });
   if (!res.ok) throw new ManifestError(`GET ${url.pathname} failed: ${res.status}`);
   return { manifest: validateManifest(await res.json()), base: new URL(".", url) };
 }
 
+export type Lod = 0 | 1;
+
+/**
+ * Desired detail for a chunk at distance `d`, given what is loaded now.
+ * Upgrades as soon as the chunk is within `lod0Radius`; downgrades only past
+ * `lod0Radius + HYSTERESIS`. Returns null when the chunk should not be loaded.
+ */
+export function desiredLod(d: number, current: Lod | null, cfg: StreamConfig): Lod | null {
+  const unload = cfg.loadRadius + HYSTERESIS;
+  if (current === null ? d > cfg.loadRadius : d > unload) return null;
+  if (d <= cfg.lod0Radius) return 0;
+  if (current === 0 && d <= cfg.lod0Radius + HYSTERESIS) return 0;
+  return 1;
+}
+
+export interface StreamConfig {
+  loadRadius: number;
+  lod0Radius: number;
+}
+
+export interface StreamHooks {
+  material(meshName: string): Material | null;
+  /** Called with the meshes of a chunk when it enters or leaves the scene. */
+  meshes(meshes: AbstractMesh[], added: boolean): void;
+  /** Collision prisms changed. */
+  collisionChanged(): void;
+}
+
 interface Loaded {
+  lod: Lod;
   container: AssetContainer;
   prisms: CollisionPrism[];
 }
@@ -82,7 +116,7 @@ export class MapStreamer {
   private loaded = new Map<string, Loaded>();
   private pending = new Set<string>();
   private failed = new Set<string>();
-  private readonly materials: { base: StandardMaterial; glass: StandardMaterial };
+  private config: StreamConfig = { loadRadius: 200, lod0Radius: 120 };
   /** All prisms of loaded chunks; replaced (not mutated) on every change. */
   prisms: CollisionPrism[] = [];
 
@@ -90,16 +124,11 @@ export class MapStreamer {
     private readonly scene: Scene,
     private readonly manifest: MapManifest,
     private readonly base: URL,
-    private readonly onChange: () => void,
-  ) {
-    const mat = (name: string, spec: number) => {
-      const m = new StandardMaterial(name, scene);
-      m.diffuseColor = Color3.White();
-      m.specularColor = new Color3(spec, spec, spec);
-      return m;
-    };
-    this.materials = { base: mat("map-vc", 0.04), glass: mat("map-glass", 0.35) };
-    this.materials.glass.specularPower = 64;
+    private readonly hooks: StreamHooks,
+  ) {}
+
+  configure(cfg: StreamConfig): void {
+    this.config = cfg;
   }
 
   get loadedCount(): number {
@@ -110,59 +139,87 @@ export class MapStreamer {
     return this.pending.size;
   }
 
-  /** Request/unload chunks for a viewer at (x, z). Call a few times per second. */
+  /** Number of loaded chunks at each LOD. */
+  get lodCounts(): [number, number] {
+    let a = 0;
+    for (const l of this.loaded.values()) if (l.lod === 0) a++;
+    return [a, this.loaded.size - a];
+  }
+
+  /** Request/unload/re-LOD chunks for a viewer at (x, z). Call a few times per second. */
   update(x: number, z: number): void {
     const size = this.manifest.chunkSize;
-    for (const [key, l] of this.loaded) {
-      const [cx, cz] = key.split(",").map(Number) as [number, number];
-      if (chunkDistance({ x: cx, z: cz }, size, x, z) > UNLOAD_RADIUS) {
-        l.container.removeAllFromScene();
-        l.container.dispose();
-        this.loaded.delete(key);
-        this.rebuild();
+    const work: { c: ChunkEntry; lod: Lod; d: number }[] = [];
+    for (const c of this.manifest.chunks) {
+      const key = `${c.x},${c.z}`;
+      const d = chunkDistance(c, size, x, z);
+      const current = this.loaded.get(key);
+      const want = desiredLod(d, current?.lod ?? null, this.config);
+      if (want === null) {
+        if (current) {
+          this.detach(current);
+          this.loaded.delete(key);
+          this.rebuild();
+        }
+        continue;
       }
+      if (current?.lod === want || this.pending.has(key) || this.failed.has(key)) continue;
+      work.push({ c, lod: want, d });
     }
-    const wanted = this.manifest.chunks
-      .map((c) => ({ c, d: chunkDistance(c, size, x, z) }))
-      .filter(({ c, d }) => d <= LOAD_RADIUS && !this.has(c))
-      .sort((a, b) => a.d - b.d);
-    for (const { c } of wanted) {
+    work.sort((a, b) => a.d - b.d);
+    for (const w of work) {
       if (this.pending.size >= MAX_CONCURRENT) break;
-      void this.load(c);
+      void this.load(w.c, w.lod);
     }
   }
 
-  private has(c: ChunkEntry): boolean {
-    const k = `${c.x},${c.z}`;
-    return this.loaded.has(k) || this.pending.has(k) || this.failed.has(k);
+  private detach(l: Loaded): void {
+    this.hooks.meshes(l.container.meshes, false);
+    l.container.removeAllFromScene();
+    l.container.dispose();
   }
 
-  private async load(c: ChunkEntry): Promise<void> {
+  private async load(c: ChunkEntry, lod: Lod): Promise<void> {
     const key = `${c.x},${c.z}`;
     this.pending.add(key);
     try {
-      const [glb, col] = await Promise.all([
-        fetchVerified(new URL(c.render, this.base), c.renderSha256),
-        fetchVerified(new URL(c.collision, this.base), c.collisionSha256),
-      ]);
-      const collision = JSON.parse(new TextDecoder().decode(col)) as ChunkCollision;
-      if (collision.formatVersion !== MAP_FORMAT_VERSION || collision.chunk[0] !== c.x || collision.chunk[1] !== c.z) {
-        throw new ManifestError(`collision file mismatch for chunk ${key}`);
+      const existing = this.loaded.get(key);
+      const [file, sha] = lod === 0 ? [c.render, c.renderSha256] : [c.lod1, c.lod1Sha256];
+      const glbP = fetchVerified(new URL(file, this.base), sha);
+      glbP.catch(() => undefined); // awaited below; avoid an unhandled-rejection report meanwhile
+      let prisms = existing?.prisms;
+      if (!prisms) {
+        const col = await fetchVerified(new URL(c.collision, this.base), c.collisionSha256);
+        const collision = JSON.parse(new TextDecoder().decode(col)) as ChunkCollision;
+        if (collision.formatVersion !== MAP_FORMAT_VERSION || collision.chunk[0] !== c.x || collision.chunk[1] !== c.z) {
+          throw new ManifestError(`collision file mismatch for chunk ${key}`);
+        }
+        prisms = collision.prisms.map(toCollisionPrism);
       }
-      const container = await LoadAssetContainerAsync(new Uint8Array(glb), this.scene, { pluginExtension: ".glb" });
+      const container = await LoadAssetContainerAsync(new Uint8Array(await glbP), this.scene, { pluginExtension: ".glb" });
       for (const mesh of container.meshes) {
         mesh.isPickable = false;
         mesh.receiveShadows = true;
-        const name = mesh.name;
         if (mesh.getTotalVertices() > 0) {
-          mesh.material = name.startsWith("windows") ? this.materials.glass : this.materials.base;
+          const mat = this.hooks.material(mesh.name);
+          if (mat) mesh.material = mat;
+          // Vertex alpha is unused (contact shadows multiply their RGB instead).
+          mesh.hasVertexAlpha = false;
         }
         mesh.freezeWorldMatrix();
         mesh.doNotSyncBoundingInfo = true;
       }
+      // The chunk may have been unloaded while we were fetching.
+      const still = this.loaded.get(key);
+      if (existing && still !== existing) {
+        container.dispose();
+        return;
+      }
       container.addAllToScene();
-      this.loaded.set(key, { container, prisms: collision.prisms.map(toCollisionPrism) });
-      this.rebuild();
+      this.hooks.meshes(container.meshes, true);
+      if (existing) this.detach(existing);
+      this.loaded.set(key, { lod, container, prisms });
+      if (!existing) this.rebuild();
     } catch (err) {
       console.error(`chunk ${key} failed to load`, err);
       this.failed.add(key);
@@ -173,7 +230,7 @@ export class MapStreamer {
 
   private rebuild(): void {
     this.prisms = [...this.loaded.values()].flatMap((l) => l.prisms);
-    this.onChange();
+    this.hooks.collisionChanged();
   }
 
   dispose(): void {

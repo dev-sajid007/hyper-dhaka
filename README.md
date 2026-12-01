@@ -2,7 +2,13 @@
 
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
-**Current milestone: M03.** The game now runs in a 512 × 512 m Mirpur-10 district generated from OpenStreetMap data. The district has roads, sidewalks, about 1,200 extruded buildings, the elevated MRT Line 6 viaduct and the Mirpur-10 roundabout. It streams to the client in 128 m chunks.
+**Current milestone: M04.** The game runs in a 512 × 512 m Mirpur-10 district generated from OpenStreetMap data and streamed to the client in 128 m chunks.
+
+- **Rendering:** procedurally generated PBR textures, HDR sky lighting, cascaded shadows, baked contact shadows and distant LODs.
+- **Graphics presets:** Low, Medium, High and Ultra, with dynamic resolution.
+- **Characters:** per-player outfits.
+
+**M03** added the district itself: roads, sidewalks, about 1,200 extruded buildings, the elevated MRT Line 6 viaduct and the Mirpur-10 roundabout.
 
 Map data © OpenStreetMap contributors, ODbL: see [assets/maps/mirpur10/LICENSE.md](assets/maps/mirpur10/LICENSE.md).
 
@@ -14,7 +20,7 @@ Map data © OpenStreetMap contributors, ODbL: see [assets/maps/mirpur10/LICENSE.
 - a procedurally animated humanoid
 - an orbit camera with collision and zoom
 
-Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md).
+Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md), [M04](docs/milestones/M04.md).
 
 ## Requirements
 
@@ -60,6 +66,7 @@ Open http://localhost:5173 in two browser tabs. Click the canvas to capture the 
 | `&jitter=40` | adds 0–40 ms random extra delay; message order is preserved |
 | `?engine=webgl` | skips WebGPU and forces WebGL 2 |
 | `?ws=ws://host:8080/ws` | overrides `VITE_WS_URL` |
+| `?gfx=low\|medium\|high\|ultra` | graphics preset; otherwise the in-game *Graphics* menu choice is remembered per browser |
 
 ## Run with Docker Compose
 
@@ -95,6 +102,14 @@ Copy `.env.example` to `.env`, or export the variables before running. The serve
 | GET | `/api/v1/config` | protocol version, rates, movement rules and the world layout (JSON) |
 | GET | `/maps/<name>/…` | the active map's `manifest.json` and content-hashed chunk files |
 | GET (upgrade) | `/ws` | realtime protocol (binary MessagePack) |
+
+## Client assets
+
+```bash
+cargo run -p game-assets --release
+```
+
+This generates every texture and the HDR sky into `apps/game-client/public/assets/`, together with an `index.json` holding checksums. It is deterministic, uses no third-party art, and `cargo test` fails if the committed files are stale.
 
 ## Map pipeline
 
@@ -132,8 +147,8 @@ UPDATE_FIXTURES=1 pnpm --filter @hyper-dhaka/game-types test
 
 ```text
 apps/game-client/        Vite + Babylon.js + React HUD
-  src/engine/            WebGPU / WebGL 2 engine creation
-  src/world/             scene, lighting, avatars
+  src/engine/            engine creation, graphics presets, dynamic resolution, shadows
+  src/world/             scene, sky/IBL, materials, chunk streaming
   src/player/            controls, movement model, prediction, interpolation
   src/network/           WebSocket transport, config fetch, latency simulation
   src/ui/                HUD
@@ -141,6 +156,7 @@ crates/
   game-protocol/         wire contracts, codec, validation, ts-rs export
   game-world/            test map, map loading/validation, polygon geometry
   game-gis/              OSM importer (UTM projection, procedural district, GLB/chunk export)
+  game-assets/           procedural PBR textures and HDR sky for the client
   game-physics/          Rapier colliders and character controller
   game-player/           movement rules
   game-core/             ECS simulation, tick scheduler, simulation thread

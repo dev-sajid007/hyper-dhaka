@@ -1,5 +1,5 @@
 //! Minimal glTF 2.0 binary (GLB) writer: one node + mesh per layer, flat
-//! shaded triangles with POSITION, NORMAL and COLOR_0 (normalised u8 RGBA),
+//! shaded triangles with POSITION, NORMAL, TEXCOORD_0 and COLOR_0 (normalised u8 RGBA),
 //! u32 indices and a single vertex-coloured PBR material.
 
 use serde_json::{json, Value};
@@ -35,17 +35,20 @@ pub fn write_glb(layers: &[(&str, &[Tri])]) -> Vec<u8> {
         let mut pos = Vec::with_capacity(count * 12);
         let mut nrm = Vec::with_capacity(count * 12);
         let mut col = Vec::with_capacity(count * 4);
+        let mut uvs = Vec::with_capacity(count * 8);
         let mut idx = Vec::with_capacity(count * 4);
         let (mut min, mut max) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
         for (ti, t) in tris.iter().enumerate() {
-            for (k, p) in t.p.iter().enumerate() {
+            for (k, v) in t.v.iter().enumerate() {
                 for a in 0..3 {
-                    pos.extend_from_slice(&p[a].to_le_bytes());
+                    pos.extend_from_slice(&v.p[a].to_le_bytes());
                     nrm.extend_from_slice(&t.n[a].to_le_bytes());
-                    min[a] = min[a].min(p[a]);
-                    max[a] = max[a].max(p[a]);
+                    min[a] = min[a].min(v.p[a]);
+                    max[a] = max[a].max(v.p[a]);
                 }
-                col.extend_from_slice(&t.c);
+                col.extend_from_slice(&v.c);
+                uvs.extend_from_slice(&v.uv[0].to_le_bytes());
+                uvs.extend_from_slice(&v.uv[1].to_le_bytes());
                 idx.extend_from_slice(&((ti * 3 + k) as u32).to_le_bytes());
             }
         }
@@ -54,6 +57,7 @@ pub fn write_glb(layers: &[(&str, &[Tri])]) -> Vec<u8> {
         let vp = push_view(&mut bin, &pos, ARRAY_BUFFER);
         let vn = push_view(&mut bin, &nrm, ARRAY_BUFFER);
         let vc = push_view(&mut bin, &col, ARRAY_BUFFER);
+        let vu = push_view(&mut bin, &uvs, ARRAY_BUFFER);
         let vi = push_view(&mut bin, &idx, ELEMENT_ARRAY_BUFFER);
         let base = accessors.len();
         accessors.push(
@@ -63,12 +67,13 @@ pub fn write_glb(layers: &[(&str, &[Tri])]) -> Vec<u8> {
         accessors.push(
             json!({ "bufferView": vc, "componentType": 5121, "normalized": true, "count": count, "type": "VEC4" }),
         );
+        accessors.push(json!({ "bufferView": vu, "componentType": 5126, "count": count, "type": "VEC2" }));
         accessors.push(json!({ "bufferView": vi, "componentType": 5125, "count": count, "type": "SCALAR" }));
         meshes.push(json!({
             "name": name,
             "primitives": [{
-                "attributes": { "POSITION": base, "NORMAL": base + 1, "COLOR_0": base + 2 },
-                "indices": base + 3,
+                "attributes": { "POSITION": base, "NORMAL": base + 1, "COLOR_0": base + 2, "TEXCOORD_0": base + 3 },
+                "indices": base + 4,
                 "material": 0,
                 "mode": 4
             }]
@@ -121,7 +126,7 @@ mod tests {
     fn writes_valid_glb_container() {
         let mut m = MeshSet::default();
         m.prism(
-            Layer::Buildings,
+            Layer::FacadePlain,
             Layer::Roofs,
             &[[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]],
             0.0,

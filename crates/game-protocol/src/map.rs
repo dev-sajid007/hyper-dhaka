@@ -7,7 +7,10 @@ use ts_rs::TS;
 use crate::Vec3;
 
 /// Format version of `manifest.json` and chunk collision files.
-pub const MAP_FORMAT_VERSION: u32 = 1;
+///
+/// v2 (M04): textured layers (TEXCOORD_0, RGBA vertex colours) and a
+/// distant-LOD render mesh per chunk.
+pub const MAP_FORMAT_VERSION: u32 = 2;
 
 /// Vertical extrusion of a simple polygon footprint (no holes). Used for
 /// buildings, pillars and raised islands. Coordinates are local metres:
@@ -48,6 +51,11 @@ pub struct ChunkEntry {
     pub collision: String,
     pub collision_sha256: String,
     pub triangles: u32,
+    /// Simplified render mesh for distant viewing (no sidewalks, markings,
+    /// props, vegetation or contact shadows).
+    pub lod1: String,
+    pub lod1_sha256: String,
+    pub lod1_triangles: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

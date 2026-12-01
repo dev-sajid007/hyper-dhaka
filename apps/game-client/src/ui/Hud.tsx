@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { PRESET_NAMES, PRESETS, type PresetName } from "../engine/graphics";
 import type { HudStore } from "./hudStore";
 
 const STATE_LABEL: Record<string, string> = {
@@ -34,6 +35,8 @@ export function Hud({ store }: { store: HudStore }) {
           <dd>{s.players}</dd>
           <dt>Renderer</dt>
           <dd>{s.renderer}</dd>
+          <dt>Render</dt>
+          <dd>{Math.round(s.renderScale * 100)}%</dd>
           <dt>Anim</dt>
           <dd>{s.anim}</dd>
           {s.mapName ? (
@@ -54,6 +57,18 @@ export function Hud({ store }: { store: HudStore }) {
           ) : null}
         </dl>
       </div>
+      {s.preset ? (
+        <label className="gfx">
+          Graphics
+          <select value={s.preset} onChange={(e) => store.requestPreset(e.target.value as PresetName)}>
+            {PRESET_NAMES.map((n) => (
+              <option key={n} value={n}>
+                {PRESETS[n].label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       {s.attribution ? (
         <a className="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           {s.attribution}

@@ -71,6 +71,7 @@ pub fn load_map(dir: &Path) -> Result<LoadedMap, MapError> {
     let mut prisms = Vec::new();
     for c in &manifest.chunks {
         checked(dir, &c.render, &c.render_sha256)?;
+        checked(dir, &c.lod1, &c.lod1_sha256)?;
         let bytes = checked(dir, &c.collision, &c.collision_sha256)?;
         let col: ChunkCollision =
             serde_json::from_slice(&bytes).map_err(|source| MapError::Json { path: dir.join(&c.collision), source })?;

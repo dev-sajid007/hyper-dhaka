@@ -5,7 +5,8 @@ import type { MapManifest, MovementConfig } from "@hyper-dhaka/game-types";
 import { describe, expect, it } from "vitest";
 import { CollisionBlocker, rayPrism } from "../player/camera";
 import { floorHeight, polygonQuery, stepMovement, toCollisionPrism, type CollisionWorld, type KinState } from "../player/movement";
-import { chunkDistance, ManifestError, resolveMapUrl, validateManifest } from "./mapStream";
+import { chunkDistance, desiredLod, HYSTERESIS, ManifestError, resolveMapUrl, validateManifest } from "./mapStream";
+import { layerOf } from "./materials";
 
 const cfg: MovementConfig = {
   walkSpeed: 4,
@@ -111,11 +112,14 @@ describe("manifest validation", () => {
   });
 
   it("rejects bad versions, unsafe names and malformed checksums", () => {
-    expect(() => validateManifest({ ...real, formatVersion: 2 })).toThrow(ManifestError);
+    expect(() => validateManifest({ ...real, formatVersion: 1 })).toThrow(ManifestError);
+    expect(() => validateManifest({ ...real, formatVersion: 3 })).toThrow(ManifestError);
     const bad = (patch: object) => ({ ...real, chunks: [{ ...real.chunks[0], ...patch }] });
     expect(() => validateManifest(bad({ render: "../secret.glb" }))).toThrow(ManifestError);
     expect(() => validateManifest(bad({ collision: "https://evil.example/x.json" }))).toThrow(ManifestError);
     expect(() => validateManifest(bad({ renderSha256: "abc" }))).toThrow(ManifestError);
+    expect(() => validateManifest(bad({ lod1: "../x.glb" }))).toThrow(ManifestError);
+    expect(() => validateManifest(bad({ lod1Sha256: undefined }))).toThrow(ManifestError);
     expect(() => validateManifest(null)).toThrow(ManifestError);
   });
 
@@ -132,5 +136,30 @@ describe("manifest validation", () => {
     expect(chunkDistance({ x: 0, z: 0 }, 128, 10, 10)).toBe(0);
     expect(chunkDistance({ x: 1, z: 0 }, 128, 100, 10)).toBe(28);
     expect(chunkDistance({ x: -1, z: -1 }, 128, 3, 4)).toBe(5);
+  });
+});
+
+describe("chunk LOD selection", () => {
+  const cfg = { loadRadius: 200, lod0Radius: 120 };
+  it("loads near chunks at full detail and far ones simplified", () => {
+    expect(desiredLod(50, null, cfg)).toBe(0);
+    expect(desiredLod(150, null, cfg)).toBe(1);
+    expect(desiredLod(250, null, cfg)).toBeNull();
+  });
+
+  it("uses hysteresis before downgrading or unloading", () => {
+    expect(desiredLod(120 + HYSTERESIS - 1, 0, cfg)).toBe(0);
+    expect(desiredLod(120 + HYSTERESIS + 1, 0, cfg)).toBe(1);
+    expect(desiredLod(200 + HYSTERESIS - 1, 1, cfg)).toBe(1);
+    expect(desiredLod(200 + HYSTERESIS + 1, 1, cfg)).toBeNull();
+    expect(desiredLod(110, 1, cfg)).toBe(0);
+  });
+
+  it("maps GLB mesh names to layers", () => {
+    expect(layerOf("facade_shop")).toBe("facade_shop");
+    expect(layerOf("facade_shop_primitive0")).toBe("facade_shop");
+    expect(layerOf("contact_shadow")).toBe("contact_shadow");
+    expect(layerOf("roads")).toBe("roads");
+    expect(layerOf("__root__")).toBeNull();
   });
 });

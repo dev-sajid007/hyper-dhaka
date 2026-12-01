@@ -77,6 +77,12 @@ pub fn export(district: &District, spec: &Spec, source: &SourceInfo, out: &Path)
         let data = &chunks[&(x, z)];
         let layers: Vec<(&str, &[Tri])> = data.layers.iter().map(|(l, t)| (l.name(), t.as_slice())).collect();
         let glb = write_glb(&layers);
+        let lod1_layers: Vec<(&str, &[Tri])> =
+            data.layers.iter().filter(|(l, _)| l.in_lod1()).map(|(l, t)| (l.name(), t.as_slice())).collect();
+        let lod1 = write_glb(&lod1_layers);
+        let lod1_hash = sha256_hex(&lod1);
+        let lod1_name = format!("chunk_{x}_{z}.{}.lod1.glb", &lod1_hash[..8]);
+        io(&out.join(&lod1_name), std::fs::write(out.join(&lod1_name), &lod1))?;
         let collision =
             ChunkCollision { format_version: MAP_FORMAT_VERSION, chunk: [x, z], prisms: data.prisms.clone() };
         let col_bytes = serde_json::to_vec(&collision).expect("collision serialises");
@@ -93,6 +99,9 @@ pub fn export(district: &District, spec: &Spec, source: &SourceInfo, out: &Path)
             collision: col_name,
             collision_sha256: col_hash,
             triangles: data.layers.values().map(Vec::len).sum::<usize>() as u32,
+            lod1: lod1_name,
+            lod1_sha256: lod1_hash,
+            lod1_triangles: lod1_layers.iter().map(|(_, t)| t.len()).sum::<usize>() as u32,
         });
     }
 

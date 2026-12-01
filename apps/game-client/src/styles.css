@@ -29,3 +29,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
   background: rgba(255, 255, 255, 0.75); color: #222; font-size: 11px; text-decoration: none;
 }
 .attribution:hover { text-decoration: underline; }
+.gfx {
+  position: fixed; top: 12px; right: 12px; padding: 6px 10px; border-radius: 8px;
+  background: rgba(12, 14, 18, 0.72); color: #e8e8e8; font-size: 13px;
+  display: flex; gap: 8px; align-items: center;
+}
+.gfx select { background: #1d2127; color: #e8e8e8; border: 1px solid #3a414b; border-radius: 4px; padding: 2px 4px; }

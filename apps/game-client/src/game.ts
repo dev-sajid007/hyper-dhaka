@@ -1,18 +1,27 @@
 // Game orchestration: fixed-step input/prediction, snapshot handling, render.
-import { Quaternion } from "@babylonjs/core";
+import {
+  DefaultRenderingPipeline,
+  ImageProcessingConfiguration,
+  Quaternion,
+  SSAO2RenderingPipeline,
+} from "@babylonjs/core";
 import type { EntityState, Input, PublicConfig, ServerMessage, Snapshot, Welcome } from "@hyper-dhaka/game-types";
 import { createEngine } from "./engine/createEngine";
+import { DynamicResolution } from "./engine/dynamicResolution";
+import { choosePreset, PRESETS, readStoredPreset, storePreset, type PresetName } from "./engine/graphics";
+import { ShadowManager } from "./engine/shadows";
 import { clientSettings, fetchPublicConfig } from "./network/config";
 import { GameConnection } from "./network/connection";
 import { Animator, MotionTracker, type AnimState } from "./player/animator";
 import { CollisionBlocker, OrbitCamera } from "./player/camera";
 import { Controls } from "./player/controls";
-import { Humanoid, PALETTES } from "./player/humanoid";
+import { Humanoid, paletteFor } from "./player/humanoid";
 import { InterpolationBuffer, ServerClock } from "./player/interpolation";
 import { floorHeight, fromServer, wrapAngle, yawOfQuat, type CollisionPrism } from "./player/movement";
 import { Predictor } from "./player/prediction";
 import type { HudStore } from "./ui/hudStore";
 import { fetchManifest, MapStreamer } from "./world/mapStream";
+import { CASTER_LAYERS, fetchAssetIndex, layerOf } from "./world/materials";
 import { createWorldScene } from "./world/scene";
 
 const MAX_STEPS_PER_FRAME = 5;
@@ -48,7 +57,22 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
 
   const { engine, renderer } = await createEngine(canvas, settings.forceWebGL);
   hud.set({ renderer });
-  const { scene, camera, shadows } = createWorldScene(engine, config.world);
+  const assets = await fetchAssetIndex();
+  const { scene, camera, sun, materials, staticCasters } = createWorldScene(engine, config.world, assets);
+  // The GPU can drop the context (driver reset, memory pressure). Babylon
+  // restores resources when it comes back; tell the player meanwhile.
+  engine.onContextLostObservable.add(() => hud.set({ detail: "graphics context lost — waiting for the GPU" }));
+  engine.onContextRestoredObservable.add(() => hud.set({ detail: null }));
+  const shadows = new ShadowManager(sun);
+  for (const m of staticCasters) shadows.addCaster(m);
+  const pipeline = new DefaultRenderingPipeline("main", true, scene, [camera]);
+  pipeline.imageProcessingEnabled = true;
+  pipeline.imageProcessing.toneMappingEnabled = true;
+  pipeline.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+  pipeline.imageProcessing.exposure = 1.0;
+  pipeline.imageProcessing.contrast = 1.08;
+  let ssao: SSAO2RenderingPipeline | null = null;
+  const dynres = new DynamicResolution(60, 1, 1.5);
   const controls = new Controls(canvas);
   // Static geometry for prediction and camera collision; map prisms are
   // swapped in as chunks stream.
@@ -63,12 +87,59 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
   let streamer: MapStreamer | null = null;
   if (config.world.map) {
     const { manifest, base } = await fetchManifest(settings.apiBase, config.world.map);
-    streamer = new MapStreamer(scene, manifest, base, () => {
-      collision.prisms = streamer?.prisms ?? [];
+    streamer = new MapStreamer(scene, manifest, base, {
+      material: (name) => materials.forMesh(name),
+      meshes: (meshes, added) => {
+        if (!added) return; // disposal removes casters automatically
+        for (const m of meshes) {
+          const layer = layerOf(m.name);
+          if (layer && CASTER_LAYERS.has(layer)) shadows.addCaster(m);
+        }
+      },
+      collisionChanged: () => {
+        collision.prisms = streamer?.prisms ?? [];
+      },
     });
-    const spawn = manifest.spawnPoints[0];
-    if (spawn) streamer.update(spawn.x, spawn.z);
     hud.set({ attribution: manifest.attribution, mapName: manifest.name });
+  }
+
+  let preset: PresetName = "medium";
+  const applyPreset = (name: PresetName) => {
+    preset = name;
+    const p = PRESETS[name];
+    shadows.apply(p.shadows);
+    streamer?.configure({ loadRadius: p.loadRadius, lod0Radius: p.lod0Radius });
+    camera.maxZ = p.drawDistance;
+    scene.fogDensity = config.world.map ? p.fogDensity : 0.002;
+    pipeline.fxaaEnabled = p.fxaa;
+    pipeline.samples = p.msaaSamples;
+    if (p.ssao && !ssao) {
+      ssao = new SSAO2RenderingPipeline("ssao", scene, { ssaoRatio: 0.5, blurRatio: 0.5 }, [camera]);
+      ssao.radius = 1.5;
+      ssao.totalStrength = 1.1;
+      ssao.samples = 16;
+      ssao.maxZ = 120;
+    } else if (!p.ssao && ssao) {
+      ssao.dispose();
+      ssao = null;
+    }
+    materials.setAnisotropy(p.anisotropy);
+    dynres.configure(p.targetFps, p.minScaling, p.maxScaling);
+    engine.setHardwareScalingLevel(dynres.scaling);
+    storePreset(name);
+    hud.set({ preset: name, renderScale: 1 / dynres.scaling });
+  };
+  const query = new URLSearchParams(window.location.search).get("gfx");
+  applyPreset(
+    choosePreset(query, readStoredPreset(), {
+      cores: navigator.hardwareConcurrency || 4,
+      mobile: /Mobi|Android/i.test(navigator.userAgent),
+    }),
+  );
+  hud.onPreset((name) => applyPreset(name));
+  if (streamer && config.world.map) {
+    const spawn = config.world.spawnPoints[0];
+    if (spawn) streamer.update(spawn.x, spawn.z);
   }
 
   const remotes = new Map<number, Remote>();
@@ -153,7 +224,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
         stepDt,
       );
       local = {
-        avatar: new Humanoid(scene, shadows, "local", config.movement, PALETTES.local),
+        avatar: new Humanoid(scene, shadows, "local", config.movement, paletteFor(e.id)),
         animator: new Animator(),
         lastFacing: facing,
         lastSpeed: 0,
@@ -169,7 +240,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     let r = remotes.get(e.id);
     if (!r) {
       r = {
-        avatar: new Humanoid(scene, shadows, `remote-${e.id}`, config.movement, PALETTES.remote),
+        avatar: new Humanoid(scene, shadows, `remote-${e.id}`, config.movement, paletteFor(e.id)),
         buffer: new InterpolationBuffer(),
         animator: new Animator(),
         tracker: new MotionTracker(),
@@ -188,6 +259,14 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     connection.send({ type: "input", ...input });
   }
 
+  // Streaming runs on a timer, not the render loop, so a throttled or
+  // stalled tab still loads the world around the player.
+  const streamTimer = window.setInterval(() => {
+    if (!streamer) return;
+    const at = predictor?.state ?? config.world.spawnPoints[0];
+    if (at) streamer.update(at.x, at.z);
+  }, STREAM_INTERVAL_MS);
+
   const pingTimer = window.setInterval(() => {
     if (connection.state !== "connected") return;
     nonce = (nonce + 1) >>> 0;
@@ -197,7 +276,6 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
   }, PING_INTERVAL_MS);
 
   let hudAt = 0;
-  let streamAt = 0;
   let localAnim: AnimState = "idle";
   const facingQuat = new Quaternion();
   const setFacing = (avatar: Humanoid, facing: number) => {
@@ -219,6 +297,8 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     if (steps === MAX_STEPS_PER_FRAME) accumulator = 0;
 
     const now = performance.now();
+    const scaled = dynres.sample(engine.getDeltaTime());
+    if (scaled !== null) engine.setHardwareScalingLevel(scaled);
     orbit.zoom(controls.consumeZoom());
     if (predictor && local) {
       const alpha = accumulator / stepDt;
@@ -247,10 +327,6 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
       // Fade the character out as the camera is pushed into it by walls.
       local.avatar.setOpacity((orbit.boomLength - 0.7) / 0.9);
     }
-    if (streamer && predictor && now - streamAt > STREAM_INTERVAL_MS) {
-      streamAt = now;
-      streamer.update(predictor.state.x, predictor.state.z);
-    }
     const serverNow = clock.now(now);
     if (serverNow !== null) {
       for (const r of remotes.values()) {
@@ -276,7 +352,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
         pointerLocked: controls.pointerLocked,
         correctionM: predictor?.lastCorrection ?? 0,
         anim: localAnim,
-        chunks: streamer ? `${streamer.loadedCount}${streamer.pendingCount ? ` (+${streamer.pendingCount})` : ""}` : "—",
+        chunks: streamer
+          ? `${streamer.lodCounts[0]}+${streamer.lodCounts[1]}${streamer.pendingCount ? ` (+${streamer.pendingCount})` : ""}`
+          : "—",
+        renderScale: 1 / dynres.scaling,
       });
     }
   });
@@ -298,7 +377,15 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
       return predictor?.lastCorrection ?? null;
     },
     get streaming() {
-      return streamer ? { loaded: streamer.loadedCount, pending: streamer.pendingCount, prisms: collision.prisms.length } : null;
+      return streamer
+        ? { loaded: streamer.loadedCount, pending: streamer.pendingCount, lods: streamer.lodCounts, prisms: collision.prisms.length }
+        : null;
+    },
+    get graphics() {
+      return { preset, scaling: dynres.scaling, casters: shadows.casterCount };
+    },
+    setPreset(name: PresetName) {
+      applyPreset(name);
     },
     get anim() {
       return local?.animator.state ?? null;
@@ -317,9 +404,11 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
 
   return () => {
     window.clearInterval(pingTimer);
+    window.clearInterval(streamTimer);
     window.removeEventListener("resize", onResize);
     connection.close();
     streamer?.dispose();
+    shadows.dispose();
     controls.dispose();
     engine.dispose();
   };
