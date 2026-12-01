@@ -15,6 +15,9 @@ export interface HudState {
   lagMs: number;
   correctionM: number;
   anim: string;
+  chunks: string;
+  attribution: string | null;
+  mapName: string | null;
 }
 
 export class HudStore {
@@ -31,6 +34,9 @@ export class HudStore {
     lagMs: 0,
     correctionM: 0,
     anim: "—",
+    chunks: "—",
+    attribution: null,
+    mapName: null,
   };
   private listeners = new Set<() => void>();
 

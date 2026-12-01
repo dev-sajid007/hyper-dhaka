@@ -4,8 +4,8 @@
 // it locally. When a snapshot acknowledges `ackSeq`, we rewind to the
 // authoritative state, replay the still-unacknowledged inputs, and fold the
 // resulting jump into a decaying visual offset so corrections are smooth.
-import type { EntityState, Input, MovementConfig, WorldConfig } from "@hyper-dhaka/game-types";
-import { fromServer, stepMovement, wrapAngle, yawOfQuat, type KinState } from "./movement";
+import type { EntityState, Input, MovementConfig } from "@hyper-dhaka/game-types";
+import { fromServer, stepMovement, wrapAngle, yawOfQuat, type CollisionWorld, type KinState } from "./movement";
 
 /** Corrections larger than this snap instead of smoothing (metres). */
 const SNAP_DISTANCE = 3;
@@ -30,7 +30,7 @@ export class Predictor {
   constructor(
     initial: KinState,
     private readonly cfg: MovementConfig,
-    private readonly world: WorldConfig,
+    private readonly world: CollisionWorld,
     private readonly dt: number,
   ) {
     this.state = initial;

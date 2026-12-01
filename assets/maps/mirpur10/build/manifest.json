@@ -1,0 +1,178 @@
+{
+  "formatVersion": 1,
+  "name": "mirpur10",
+  "attribution": "© OpenStreetMap contributors",
+  "license": "ODbL-1.0 (map data); see assets/maps/mirpur10/LICENSE.md",
+  "source": {
+    "file": "overpass-2026-12-01.json",
+    "sha256": "f81b4a2ad05a76cafd79eea03c9fc4e9e1305cbd5f9cade65dd3bca949c0b2b2",
+    "osmTimestamp": "2026-12-01T11:33:00Z"
+  },
+  "origin": {
+    "lat": 23.80708,
+    "lon": 90.368619,
+    "utmZone": 46,
+    "easting": 231897.969,
+    "northing": 2635354.169
+  },
+  "chunkSize": 128.0,
+  "halfExtent": 256.0,
+  "spawnPoints": [
+    {
+      "x": -4.15,
+      "y": 0.0,
+      "z": -30.12
+    },
+    {
+      "x": -20.29,
+      "y": 0.0,
+      "z": -36.75
+    }
+  ],
+  "chunks": [
+    {
+      "x": -2,
+      "z": -2,
+      "render": "chunk_-2_-2.8915056a.glb",
+      "renderSha256": "8915056a09cff4734dc5675eb3d2173a8d4ff0aa29c2437e9cb49d003c1238a5",
+      "collision": "chunk_-2_-2.f0e3e78d.collision.json",
+      "collisionSha256": "f0e3e78d8d369339d05477e9f6f2fa4a73f6fee23e16abed200a81eb1fa7f1e8",
+      "triangles": 5833
+    },
+    {
+      "x": -1,
+      "z": -2,
+      "render": "chunk_-1_-2.f90026ca.glb",
+      "renderSha256": "f90026cafb2affd292eee580017f908b1160752e4808a339a6ca917bba497acd",
+      "collision": "chunk_-1_-2.a34728b9.collision.json",
+      "collisionSha256": "a34728b99011ef8dc8578e4ddd77dbf2e0073abcce00736fed848a34c6b40f68",
+      "triangles": 4297
+    },
+    {
+      "x": 0,
+      "z": -2,
+      "render": "chunk_0_-2.ced95975.glb",
+      "renderSha256": "ced95975a3c7171dcac3ddc7f285244cf2b284666806aec4e5a09a57f647fe5f",
+      "collision": "chunk_0_-2.80673fe9.collision.json",
+      "collisionSha256": "80673fe9ec06eda5385a122e28815d2be46420eb56be24eceb761aa1e693749b",
+      "triangles": 2848
+    },
+    {
+      "x": 1,
+      "z": -2,
+      "render": "chunk_1_-2.2c9f3e90.glb",
+      "renderSha256": "2c9f3e90815831282efa42e8500494330c566131c939069954698e9ac42e8fad",
+      "collision": "chunk_1_-2.84687fe2.collision.json",
+      "collisionSha256": "84687fe2eaecf8dccf8197aad1aac3fe398c976311a1b0c9ccedd05093a01a1b",
+      "triangles": 5451
+    },
+    {
+      "x": -2,
+      "z": -1,
+      "render": "chunk_-2_-1.9035e58f.glb",
+      "renderSha256": "9035e58f7a4131af37db91c954782968ad04279b5a8e3e3e557be51a11d99f78",
+      "collision": "chunk_-2_-1.3fd64a20.collision.json",
+      "collisionSha256": "3fd64a20568429774ee82dcc29f36f6c819311e7736b2ae70c9eda5a13753d92",
+      "triangles": 3954
+    },
+    {
+      "x": -1,
+      "z": -1,
+      "render": "chunk_-1_-1.4b4d9f61.glb",
+      "renderSha256": "4b4d9f615616806ec2089649c4a592723b016ab531a09044afa72de3cd48b33e",
+      "collision": "chunk_-1_-1.08f4f358.collision.json",
+      "collisionSha256": "08f4f35801f21324539f52790bb631803389b7c5dc95b49d77df4e227686ee22",
+      "triangles": 3016
+    },
+    {
+      "x": 0,
+      "z": -1,
+      "render": "chunk_0_-1.736536a4.glb",
+      "renderSha256": "736536a46471dffb51b826c321fae5903fce1cfd8cb3befffa31b2deb14e3a07",
+      "collision": "chunk_0_-1.af77790a.collision.json",
+      "collisionSha256": "af77790aa0a5b6b55dac573d0c8a22827b1cf1eea281aaeaf71d6d1b0a3d4aa3",
+      "triangles": 2270
+    },
+    {
+      "x": 1,
+      "z": -1,
+      "render": "chunk_1_-1.16aa90bd.glb",
+      "renderSha256": "16aa90bd2101f5fbf054cbd27b284162f4267dcc7d3852e7239422d24597f74d",
+      "collision": "chunk_1_-1.eefb36b6.collision.json",
+      "collisionSha256": "eefb36b6b1131cf5ad36882a98df05be6853ab67b1f390894198aa8873354572",
+      "triangles": 2777
+    },
+    {
+      "x": -2,
+      "z": 0,
+      "render": "chunk_-2_0.28f4c2ce.glb",
+      "renderSha256": "28f4c2ce0177f5b1fdcd29c1b359515e3ea9bd34ead0716ca11473c57f58417f",
+      "collision": "chunk_-2_0.92d85927.collision.json",
+      "collisionSha256": "92d859275280215d67cac6b26f7364cc72372dfcdb205d92cd31f9a1065ca837",
+      "triangles": 3423
+    },
+    {
+      "x": -1,
+      "z": 0,
+      "render": "chunk_-1_0.7627da5e.glb",
+      "renderSha256": "7627da5ec6fdd7d8ba2a8344d051a57f78293327da99db1fc7d6e8a105844886",
+      "collision": "chunk_-1_0.1d74ab75.collision.json",
+      "collisionSha256": "1d74ab75b4afd7505a7bb58ebfc98aac02c07557d6128edf9edec3b18971a887",
+      "triangles": 3148
+    },
+    {
+      "x": 0,
+      "z": 0,
+      "render": "chunk_0_0.af69d81c.glb",
+      "renderSha256": "af69d81ccc64b31de8de116d126871206e2d69b86faf3007d3b2a0bc56f27294",
+      "collision": "chunk_0_0.869e4e53.collision.json",
+      "collisionSha256": "869e4e53049470b44ba2b28fda5223393324bcb6f4f9fee96489c825ff42ed27",
+      "triangles": 5078
+    },
+    {
+      "x": 1,
+      "z": 0,
+      "render": "chunk_1_0.e18da25a.glb",
+      "renderSha256": "e18da25a021b797adf47c892199986a4ef53d31ec27cb1764b88d903d9a17938",
+      "collision": "chunk_1_0.e7bbee4b.collision.json",
+      "collisionSha256": "e7bbee4bdab469c51e9dcbce2fa3120ee86e3a96d93991b05901eded103b1e0f",
+      "triangles": 4388
+    },
+    {
+      "x": -2,
+      "z": 1,
+      "render": "chunk_-2_1.5eb442ce.glb",
+      "renderSha256": "5eb442cee10423c9363e43ea8c6c4dc5e69aeb9efd0b45f867bc708c789c5caf",
+      "collision": "chunk_-2_1.4cd45382.collision.json",
+      "collisionSha256": "4cd45382f17f865ca60df35293e4d8ba7afbca04b6166574689c49ce9fc67ba3",
+      "triangles": 3362
+    },
+    {
+      "x": -1,
+      "z": 1,
+      "render": "chunk_-1_1.455432d8.glb",
+      "renderSha256": "455432d8be2b2f557c3838feecdea17ae7269c4debd0d2d02e156c08c93806ea",
+      "collision": "chunk_-1_1.a91413ba.collision.json",
+      "collisionSha256": "a91413ba2d52da52ac3d29ad70a63bea5b4d7b65ef029ccd867c88c77d8afe56",
+      "triangles": 3477
+    },
+    {
+      "x": 0,
+      "z": 1,
+      "render": "chunk_0_1.c91446f1.glb",
+      "renderSha256": "c91446f17ce312e1bf6980641756ac945b5df5b3306a41c09112b737d9db8cf6",
+      "collision": "chunk_0_1.4e6c7831.collision.json",
+      "collisionSha256": "4e6c783172dc3f3fb49992dc236df6f5795d10ca06ccfd058deb7186c35278c7",
+      "triangles": 5426
+    },
+    {
+      "x": 1,
+      "z": 1,
+      "render": "chunk_1_1.32b79bcf.glb",
+      "renderSha256": "32b79bcffef86cdc622d42b26c524cd9b9d18c68196968c6e828e764639a3a6e",
+      "collision": "chunk_1_1.62c2d2a6.collision.json",
+      "collisionSha256": "62c2d2a6c5c2a8ca31302befbe62026160e66982906bd87b86ada642049e2ca7",
+      "triangles": 4700
+    }
+  ]
+}

@@ -32,7 +32,7 @@ describe("server fixtures decode into generated types", () => {
   });
 
   it("error and pong", () => {
-    expect(decode(read("server_error"))).toEqual({ type: "error", code: "unsupported_version", message: "expected 2" });
+    expect(decode(read("server_error"))).toEqual({ type: "error", code: "unsupported_version", message: "expected 3" });
     expect(decode(read("server_pong"))).toEqual({ type: "pong", nonce: 7 });
   });
 });

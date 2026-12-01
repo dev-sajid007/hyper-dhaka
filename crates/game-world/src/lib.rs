@@ -1,5 +1,10 @@
-//! Map definitions. M01 ships a single hand-authored flat test map; GIS import
-//! and chunk streaming arrive in M03.
+//! Map definitions: the hand-authored test yard, generated chunk maps
+//! (see `map`), and the polygon geometry shared with the importer.
+
+pub mod geometry;
+pub mod map;
+
+pub use map::{load_map, sha256_hex, LoadedMap, MapError};
 
 use game_protocol::{Obstacle, Vec3, WorldConfig};
 
@@ -11,6 +16,8 @@ pub enum WorldError {
     InvalidObstacle(usize),
     #[error("at least two spawn points are required")]
     TooFewSpawns,
+    #[error("prism {0} is invalid")]
+    InvalidPrism(usize),
     #[error("spawn point {0} is outside the ground or inside an obstacle")]
     BlockedSpawn(usize),
     #[error("spawn points {0} and {1} coincide")]
@@ -62,6 +69,8 @@ pub fn test_map() -> WorldConfig {
         ground_half_extent: g,
         obstacles,
         spawn_points: vec![Vec3::new(-4.0, 0.0, 12.0), Vec3::new(4.0, 0.0, 12.0)],
+        map: None,
+        prisms: Vec::new(),
     }
 }
 
@@ -81,12 +90,24 @@ pub fn validate(world: &WorldConfig, player_radius: f32) -> Result<(), WorldErro
             return Err(WorldError::InvalidObstacle(i));
         }
     }
+    for (i, p) in world.prisms.iter().enumerate() {
+        if !p.is_valid() {
+            return Err(WorldError::InvalidPrism(i));
+        }
+    }
     if world.spawn_points.len() < 2 {
         return Err(WorldError::TooFewSpawns);
     }
     for (i, s) in world.spawn_points.iter().enumerate() {
         let on_ground = s.is_finite() && s.x.abs() < g - player_radius && s.z.abs() < g - player_radius;
-        if !on_ground || world.obstacles.iter().any(|o| inside_xz(o, *s, player_radius)) {
+        let in_prism = world.prisms.iter().any(|p| {
+            let poly: Vec<geometry::P2> = p.footprint.iter().map(|q| [f64::from(q[0]), f64::from(q[1])]).collect();
+            let at = [f64::from(s.x), f64::from(s.z)];
+            p.top > s.y + 0.3
+                && (geometry::point_in_polygon(at, &poly)
+                    || geometry::distance_to_boundary(at, &poly) < f64::from(player_radius))
+        });
+        if !on_ground || in_prism || world.obstacles.iter().any(|o| inside_xz(o, *s, player_radius)) {
             return Err(WorldError::BlockedSpawn(i));
         }
         for (j, t) in world.spawn_points.iter().enumerate().skip(i + 1) {

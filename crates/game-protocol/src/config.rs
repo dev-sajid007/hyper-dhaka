@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::Vec3;
+use crate::{MapRef, Prism, Vec3};
 
 /// Axis-aligned static box.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -21,6 +21,16 @@ pub struct WorldConfig {
     pub ground_half_extent: f32,
     pub obstacles: Vec<Obstacle>,
     pub spawn_points: Vec<Vec3>,
+    /// Streamed chunk map, if this world has one. Clients load its prisms
+    /// per chunk for prediction and rendering.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub map: Option<MapRef>,
+    /// All map prism colliders, held by the server. Not serialised: clients
+    /// stream them per chunk instead.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub prisms: Vec<Prism>,
 }
 
 /// Movement rules shared by the server simulation and client prediction.

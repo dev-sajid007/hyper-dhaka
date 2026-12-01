@@ -79,7 +79,7 @@ fn server_cases() -> Vec<(&'static str, ServerMessage)> {
         ),
         (
             "server_error",
-            ServerMessage::Error(ErrorMessage { code: ErrorCode::UnsupportedVersion, message: "expected 2".into() }),
+            ServerMessage::Error(ErrorMessage { code: ErrorCode::UnsupportedVersion, message: "expected 3".into() }),
         ),
         ("server_pong", ServerMessage::Pong(Pong { nonce: 7 })),
     ]

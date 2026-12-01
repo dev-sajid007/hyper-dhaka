@@ -2,7 +2,11 @@
 
 An original third-person open-world browser game inspired by Dhaka, with an authoritative Rust server. See [SPEC.md](SPEC.md) for the full specification.
 
-**Current milestone: M02.** This milestone adds a polished third-person controller on top of the M01 multiplayer foundation:
+**Current milestone: M03.** The game now runs in a 512 × 512 m Mirpur-10 district generated from OpenStreetMap data. The district has roads, sidewalks, about 1,200 extruded buildings, the elevated MRT Line 6 viaduct and the Mirpur-10 roundabout. It streams to the client in 128 m chunks.
+
+Map data © OpenStreetMap contributors, ODbL: see [assets/maps/mirpur10/LICENSE.md](assets/maps/mirpur10/LICENSE.md).
+
+**M02** added a polished third-person controller on top of the M01 multiplayer foundation:
 
 - camera-relative movement with acceleration
 - a character that turns towards where it walks
@@ -10,7 +14,7 @@ An original third-person open-world browser game inspired by Dhaka, with an auth
 - a procedurally animated humanoid
 - an orbit camera with collision and zoom
 
-Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md).
+Notes, deviations and verification results: [M01](docs/milestones/M01.md), [M02](docs/milestones/M02.md), [M03](docs/milestones/M03.md).
 
 ## Requirements
 
@@ -27,7 +31,7 @@ No database or Redis is needed for M01.
 
 ```bash
 cargo build --workspace
-cargo run -p game-server            # http://127.0.0.1:8080
+cargo run -p game-server            # http://127.0.0.1:8080 (run from the repo root)
 ```
 
 In a second terminal:
@@ -77,6 +81,8 @@ Copy `.env.example` to `.env`, or export the variables before running. The serve
 | `GAME_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | allowed `Origin` values for `/ws` and CORS |
 | `GAME_MAX_CONNECTIONS` | `64` | concurrent WebSocket cap |
 | `GAME_MAX_INPUT_RATE` | `60` | inputs/second per session (token bucket) |
+| `GAME_WORLD` | `mirpur10` | generated map name under `GAME_ASSETS_DIR/maps/`, or `test-yard` |
+| `GAME_ASSETS_DIR` | `assets` | directory holding `maps/<name>/build` (relative to the working directory) |
 | `RUST_LOG` | `info` | tracing filter |
 | `VITE_WS_URL` | `ws://localhost:8080/ws` | client WebSocket URL; the HTTP API base is derived from it |
 
@@ -87,7 +93,22 @@ Copy `.env.example` to `.env`, or export the variables before running. The serve
 | GET | `/healthz` | 200 while the process is up |
 | GET | `/readyz` | 200 once the simulation thread runs, otherwise 503 |
 | GET | `/api/v1/config` | protocol version, rates, movement rules and the world layout (JSON) |
-| GET (upgrade) | `/ws` | realtime protocol v1 (binary MessagePack) |
+| GET | `/maps/<name>/…` | the active map's `manifest.json` and content-hashed chunk files |
+| GET (upgrade) | `/ws` | realtime protocol (binary MessagePack) |
+
+## Map pipeline
+
+```bash
+cargo run -p game-gis --release
+```
+
+The importer reads only the pinned extract `assets/maps/mirpur10/source/overpass-2026-12-01.json`; see that folder's README for its checksum and query. It works offline and is deterministic, and writes `assets/maps/mirpur10/build/`:
+
+- `manifest.json`
+- per-chunk `*.glb` render meshes
+- per-chunk `*.collision.json` prisms
+
+`cargo test` fails if the committed build is stale.
 
 ## Checks
 
@@ -118,7 +139,8 @@ apps/game-client/        Vite + Babylon.js + React HUD
   src/ui/                HUD
 crates/
   game-protocol/         wire contracts, codec, validation, ts-rs export
-  game-world/            test map and validation
+  game-world/            test map, map loading/validation, polygon geometry
+  game-gis/              OSM importer (UTM projection, procedural district, GLB/chunk export)
   game-physics/          Rapier colliders and character controller
   game-player/           movement rules
   game-core/             ECS simulation, tick scheduler, simulation thread
@@ -126,5 +148,6 @@ crates/
   game-server/           Axum entrypoint, configuration
 packages/game-types/     generated TypeScript contracts
 infrastructure/docker/   Dockerfiles
+assets/maps/mirpur10/    pinned OSM source, generated chunks, ODbL notice
 docs/milestones/         milestone notes
 ```

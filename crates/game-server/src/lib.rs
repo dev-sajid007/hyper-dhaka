@@ -4,6 +4,7 @@
 mod config;
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -18,9 +19,10 @@ use game_protocol::{PublicConfig, MAX_CLIENT_MESSAGE_BYTES, PROTOCOL_VERSION};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 use tower_http::cors::{AllowOrigin, CorsLayer};
+use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 
-pub use config::{ConfigError, ServerConfig};
+pub use config::{ConfigError, ServerConfig, WorldChoice};
 
 /// Transport-level frame cap. Kept above the protocol limit so oversized
 /// messages get an explicit `message_too_large` error before the close.
@@ -41,6 +43,8 @@ pub enum StartError {
     Config(#[from] ConfigError),
     #[error("invalid world: {0}")]
     World(#[from] game_world::WorldError),
+    #[error("cannot load map: {0}")]
+    Map(#[from] game_world::MapError),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -56,8 +60,22 @@ pub struct Server {
 impl Server {
     pub async fn bind(config: ServerConfig) -> Result<Self, StartError> {
         config.validate()?;
-        let world = game_world::test_map();
         let movement = game_player::default_movement();
+        let (world, map_dir) = match &config.world {
+            WorldChoice::TestYard => (game_world::test_map(), None),
+            WorldChoice::Map(name) => {
+                let dir = config.assets_dir.join("maps").join(name).join("build");
+                let map = game_world::load_map(&dir)?;
+                tracing::info!(
+                    map = %name,
+                    chunks = map.manifest.chunks.len(),
+                    prisms = map.prisms.len(),
+                    osm = %map.manifest.source.osm_timestamp,
+                    "loaded map"
+                );
+                (map.world_config(&format!("/maps/{name}")), Some((name.clone(), dir)))
+            }
+        };
         game_world::validate(&world, movement.capsule_radius)?;
 
         let sim_config = SimConfig { tick_hz: config.tick_hz, snapshot_hz: config.snapshot_hz, ..SimConfig::default() };
@@ -79,7 +97,7 @@ impl Server {
             allowed_origins: Arc::new(config.allowed_origins.clone()),
             connections: Arc::new(Semaphore::new(config.max_connections)),
         };
-        let router = router(state, &config.allowed_origins);
+        let router = router(state, &config.allowed_origins, map_dir);
         let listener = TcpListener::bind(config.bind).await?;
         let addr = listener.local_addr()?;
         Ok(Self { addr, listener, router, sim_thread })
@@ -96,17 +114,20 @@ impl Server {
     }
 }
 
-fn router(state: AppState, origins: &[String]) -> Router {
+fn router(state: AppState, origins: &[String], map_dir: Option<(String, PathBuf)>) -> Router {
     let allowed: Vec<HeaderValue> = origins.iter().filter_map(|o| HeaderValue::from_str(o).ok()).collect();
     let cors = CorsLayer::new().allow_origin(AllowOrigin::list(allowed)).allow_methods([Method::GET]);
-    Router::new()
+    let mut router = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/api/v1/config", get(public_config))
-        .route("/ws", get(ws_upgrade))
-        .layer(cors)
-        .layer(TraceLayer::new_for_http())
-        .with_state(state)
+        .route("/ws", get(ws_upgrade));
+    if let Some((name, dir)) = map_dir {
+        // Only the active map's build directory is exposed (never `source/`
+        // or anything above it). Chunk names are content-hashed.
+        router = router.nest_service(&format!("/maps/{name}"), ServeDir::new(dir));
+    }
+    router.layer(cors).layer(TraceLayer::new_for_http()).with_state(state)
 }
 
 async fn healthz() -> &'static str {

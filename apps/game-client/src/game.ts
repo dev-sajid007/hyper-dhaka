@@ -5,19 +5,21 @@ import { createEngine } from "./engine/createEngine";
 import { clientSettings, fetchPublicConfig } from "./network/config";
 import { GameConnection } from "./network/connection";
 import { Animator, MotionTracker, type AnimState } from "./player/animator";
-import { OrbitCamera, SceneBlocker } from "./player/camera";
+import { CollisionBlocker, OrbitCamera } from "./player/camera";
 import { Controls } from "./player/controls";
 import { Humanoid, PALETTES } from "./player/humanoid";
 import { InterpolationBuffer, ServerClock } from "./player/interpolation";
-import { floorHeight, fromServer, wrapAngle, yawOfQuat } from "./player/movement";
+import { floorHeight, fromServer, wrapAngle, yawOfQuat, type CollisionPrism } from "./player/movement";
 import { Predictor } from "./player/prediction";
 import type { HudStore } from "./ui/hudStore";
+import { fetchManifest, MapStreamer } from "./world/mapStream";
 import { createWorldScene } from "./world/scene";
 
 const MAX_STEPS_PER_FRAME = 5;
 const HUD_INTERVAL_MS = 250;
 const PING_INTERVAL_MS = 1000;
 const GROUND_EPS = 0.06;
+const STREAM_INTERVAL_MS = 400;
 
 interface Remote {
   avatar: Humanoid;
@@ -48,8 +50,26 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
   hud.set({ renderer });
   const { scene, camera, shadows } = createWorldScene(engine, config.world);
   const controls = new Controls(canvas);
-  const orbit = new OrbitCamera(camera, new SceneBlocker(scene, (m) => m.metadata?.cameraBlocker === true));
+  // Static geometry for prediction and camera collision; map prisms are
+  // swapped in as chunks stream.
+  const collision: { groundHalfExtent: number; obstacles: typeof config.world.obstacles; prisms: CollisionPrism[] } = {
+    groundHalfExtent: config.world.groundHalfExtent,
+    obstacles: config.world.obstacles,
+    prisms: [],
+  };
+  const orbit = new OrbitCamera(camera, new CollisionBlocker(() => collision));
   const footRadius = config.movement.capsuleRadius + config.movement.controllerOffset;
+
+  let streamer: MapStreamer | null = null;
+  if (config.world.map) {
+    const { manifest, base } = await fetchManifest(settings.apiBase, config.world.map);
+    streamer = new MapStreamer(scene, manifest, base, () => {
+      collision.prisms = streamer?.prisms ?? [];
+    });
+    const spawn = manifest.spawnPoints[0];
+    if (spawn) streamer.update(spawn.x, spawn.z);
+    hud.set({ attribution: manifest.attribution, mapName: manifest.name });
+  }
 
   const remotes = new Map<number, Remote>();
   const clock = new ServerClock();
@@ -127,9 +147,9 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     if (!predictor) {
       const facing = yawOfQuat(e.rotation);
       predictor = new Predictor(
-        fromServer(e.position, e.velocity, facing, config.movement, config.world),
+        fromServer(e.position, e.velocity, facing, config.movement, collision),
         config.movement,
-        config.world,
+        collision,
         stepDt,
       );
       local = {
@@ -177,6 +197,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
   }, PING_INTERVAL_MS);
 
   let hudAt = 0;
+  let streamAt = 0;
   let localAnim: AnimState = "idle";
   const facingQuat = new Quaternion();
   const setFacing = (avatar: Humanoid, facing: number) => {
@@ -184,7 +205,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     avatar.root.rotationQuaternion?.copyFrom(facingQuat);
   };
   const isGrounded = (p: { x: number; y: number; z: number }, vy: number) =>
-    p.y - floorHeight(config.world, p.x, p.z, footRadius, p.y + GROUND_EPS) <= GROUND_EPS && vy < 0.5;
+    p.y - floorHeight(collision, p.x, p.z, footRadius, p.y + GROUND_EPS) <= GROUND_EPS && vy < 0.5;
 
   engine.runRenderLoop(() => {
     const frameDt = Math.min(engine.getDeltaTime() / 1000, 0.25);
@@ -226,6 +247,10 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
       // Fade the character out as the camera is pushed into it by walls.
       local.avatar.setOpacity((orbit.boomLength - 0.7) / 0.9);
     }
+    if (streamer && predictor && now - streamAt > STREAM_INTERVAL_MS) {
+      streamAt = now;
+      streamer.update(predictor.state.x, predictor.state.z);
+    }
     const serverNow = clock.now(now);
     if (serverNow !== null) {
       for (const r of remotes.values()) {
@@ -251,6 +276,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
         pointerLocked: controls.pointerLocked,
         correctionM: predictor?.lastCorrection ?? 0,
         anim: localAnim,
+        chunks: streamer ? `${streamer.loadedCount}${streamer.pendingCount ? ` (+${streamer.pendingCount})` : ""}` : "—",
       });
     }
   });
@@ -267,6 +293,12 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     },
     get remotes() {
       return [...remotes.keys()];
+    },
+    get correction() {
+      return predictor?.lastCorrection ?? null;
+    },
+    get streaming() {
+      return streamer ? { loaded: streamer.loadedCount, pending: streamer.pendingCount, prisms: collision.prisms.length } : null;
     },
     get anim() {
       return local?.animator.state ?? null;
@@ -287,6 +319,7 @@ export async function startGame(canvas: HTMLCanvasElement, hud: HudStore): Promi
     window.clearInterval(pingTimer);
     window.removeEventListener("resize", onResize);
     connection.close();
+    streamer?.dispose();
     controls.dispose();
     engine.dispose();
   };

@@ -30,7 +30,14 @@ function material(scene: Scene, name: string, color: Color3): StandardMaterial {
 export function createWorldScene(engine: AbstractEngine, world: WorldConfig): WorldScene {
   const scene = new Scene(engine);
   scene.useRightHandedSystem = true;
-  scene.clearColor = new Color4(0.62, 0.74, 0.86, 1);
+  const isMap = Boolean(world.map);
+  scene.clearColor = isMap ? new Color4(0.76, 0.79, 0.8, 1) : new Color4(0.62, 0.74, 0.86, 1);
+  if (isMap) {
+    // Dhaka haze: hides chunk edges and gives depth.
+    scene.fogMode = Scene.FOGMODE_EXP2;
+    scene.fogDensity = 0.0045;
+    scene.fogColor = new Color3(0.76, 0.79, 0.8);
+  }
   scene.ambientColor = new Color3(0.3, 0.3, 0.3);
 
   const hemi = new HemisphericLight("sky", new Vector3(0, 1, 0), scene);
@@ -46,13 +53,13 @@ export function createWorldScene(engine: AbstractEngine, world: WorldConfig): Wo
 
   const g = world.groundHalfExtent;
   const ground = MeshBuilder.CreateGround("ground", { width: 2 * g, height: 2 * g, subdivisions: 4 }, scene);
-  ground.material = material(scene, "asphalt", new Color3(0.32, 0.33, 0.34));
+  ground.material = material(scene, "ground", isMap ? new Color3(0.5, 0.48, 0.43) : new Color3(0.32, 0.33, 0.34));
   ground.receiveShadows = true;
   ground.metadata = { cameraBlocker: true };
 
-  // Lane markings for a sense of scale and speed.
+  // Lane markings for a sense of scale and speed (the test yard only; maps bring their own).
   const markMat = material(scene, "marking", new Color3(0.9, 0.85, 0.6));
-  for (let z = -g + 5; z < g; z += 10) {
+  for (let z = -g + 5; z < g && !isMap; z += 10) {
     const m = MeshBuilder.CreateGround(`mark${z}`, { width: 0.25, height: 3 }, scene);
     m.isPickable = false;
     m.position.set(0, 0.01, z);

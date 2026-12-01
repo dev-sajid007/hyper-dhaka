@@ -36,6 +36,14 @@ export function Hud({ store }: { store: HudStore }) {
           <dd>{s.renderer}</dd>
           <dt>Anim</dt>
           <dd>{s.anim}</dd>
+          {s.mapName ? (
+            <>
+              <dt>Map</dt>
+              <dd>{s.mapName}</dd>
+              <dt>Chunks</dt>
+              <dd>{s.chunks}</dd>
+            </>
+          ) : null}
           {s.lagMs > 0 ? (
             <>
               <dt>Sim. lag</dt>
@@ -46,6 +54,11 @@ export function Hud({ store }: { store: HudStore }) {
           ) : null}
         </dl>
       </div>
+      {s.attribution ? (
+        <a className="attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+          {s.attribution}
+        </a>
+      ) : null}
       {!s.pointerLocked && ok ? (
         <div className="hint">Click to look around · WASD move · Shift sprint · Space jump · Wheel zoom · Esc release mouse</div>
       ) : null}

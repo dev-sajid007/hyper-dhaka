@@ -24,3 +24,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
   padding: 8px 14px; border-radius: 6px; background: rgba(12, 14, 18, 0.72);
   color: #e8e8e8; font-size: 13px; pointer-events: none; white-space: nowrap;
 }
+.attribution {
+  position: fixed; right: 8px; bottom: 6px; padding: 2px 6px; border-radius: 4px;
+  background: rgba(255, 255, 255, 0.75); color: #222; font-size: 11px; text-decoration: none;
+}
+.attribution:hover { text-decoration: underline; }

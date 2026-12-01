@@ -1,10 +1,43 @@
 // Client-side mirror of crates/game-player `step_player`, used for local
-// prediction. The server sweeps a capsule with Rapier; here static boxes are
-// resolved analytically: boxes no higher than a step are floors, taller boxes
-// push the player's cylinder out on XZ. `parity.test.ts` replays a
+// prediction. The server sweeps a cylinder with Rapier; here static boxes and
+// map prisms are resolved analytically: anything no higher than a step is a
+// floor, taller solids push the player's circle footprint out on XZ. `parity.test.ts` replays a
 // server-generated trajectory to keep the two in agreement; small edge-case
 // differences are corrected by reconciliation.
-import type { Input, MovementConfig, Obstacle, WorldConfig } from "@hyper-dhaka/game-types";
+import type { Input, MovementConfig, Obstacle, Prism } from "@hyper-dhaka/game-types";
+
+/** Extruded footprint prepared for fast queries (bounding box cached). */
+export interface CollisionPrism {
+  readonly footprint: ReadonlyArray<readonly [number, number]>;
+  readonly base: number;
+  readonly top: number;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
+/** Static geometry the movement model collides with. */
+export interface CollisionWorld {
+  readonly groundHalfExtent: number;
+  readonly obstacles: readonly Obstacle[];
+  /** Map prisms from loaded chunks. */
+  readonly prisms?: readonly CollisionPrism[];
+}
+
+export function toCollisionPrism(p: Prism): CollisionPrism {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const [x, z] of p.footprint) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  }
+  return { footprint: p.footprint, base: p.base, top: p.top, minX, maxX, minZ, maxZ };
+}
 
 export interface KinState {
   x: number;
@@ -89,15 +122,73 @@ function dist2(o: Obstacle, x: number, z: number): [number, number, number] {
   return [dx * dx + dz * dz, cx, cz];
 }
 
+interface PolyHit {
+  inside: boolean;
+  /** Distance to the boundary. */
+  d: number;
+  /** Closest boundary point. */
+  qx: number;
+  qz: number;
+}
+
+/** Containment and closest boundary point of (x, z) for a footprint polygon. */
+export function polygonQuery(poly: CollisionPrism["footprint"], x: number, z: number): PolyHit {
+  let inside = false;
+  let best = Infinity;
+  let qx = x;
+  let qz = z;
+  const n = poly.length;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const [ax, az] = poly[i]!;
+    const [bx, bz] = poly[j]!;
+    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len2 = dx * dx + dz * dz;
+    const t = len2 > 1e-12 ? Math.min(Math.max(((x - ax) * dx + (z - az) * dz) / len2, 0), 1) : 0;
+    const cx = ax + dx * t;
+    const cz = az + dz * t;
+    const d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+    if (d2 < best) {
+      best = d2;
+      qx = cx;
+      qz = cz;
+    }
+  }
+  return { inside, d: Math.sqrt(best), qx, qz };
+}
+
+function nearBox(p: CollisionPrism, x: number, z: number, r: number): boolean {
+  return x > p.minX - r && x < p.maxX + r && z > p.minZ - r && z < p.maxZ + r;
+}
+
 /** Highest walkable surface under a cylinder of `radius` at (x, z) that is not above `maxTop`. */
-export function floorHeight(world: WorldConfig, x: number, z: number, radius: number, maxTop: number): number {
+export function floorHeight(world: CollisionWorld, x: number, z: number, radius: number, maxTop: number): number {
   let floor = 0;
   for (const o of world.obstacles) {
     const t = top(o);
     if (t > maxTop || t <= floor) continue;
     if (dist2(o, x, z)[0] < radius * radius) floor = t;
   }
+  for (const p of world.prisms ?? []) {
+    if (p.top > maxTop || p.top <= floor || !nearBox(p, x, z, radius)) continue;
+    const h = polygonQuery(p.footprint, x, z);
+    if (h.inside || h.d < radius) floor = p.top;
+  }
   return floor;
+}
+
+function pushOutPrism(pos: { x: number; z: number }, prism: CollisionPrism, radius: number): void {
+  if (!nearBox(prism, pos.x, pos.z, radius)) return;
+  const h = polygonQuery(prism.footprint, pos.x, pos.z);
+  if (!h.inside && h.d >= radius) return;
+  if (h.d < 1e-9) return; // exactly on the boundary: no direction to push
+  const ux = (pos.x - h.qx) / h.d;
+  const uz = (pos.z - h.qz) / h.d;
+  // Outside: move away from the boundary. Inside: cross it and clear by the radius.
+  const sign = h.inside ? -1 : 1;
+  pos.x = h.qx + ux * radius * sign;
+  pos.z = h.qz + uz * radius * sign;
 }
 
 function pushOut(p: { x: number; z: number }, o: Obstacle, radius: number): void {
@@ -125,7 +216,7 @@ export function stepMovement(
   state: KinState,
   input: MoveInput,
   cfg: MovementConfig,
-  world: WorldConfig,
+  world: CollisionWorld,
   dt: number,
 ): KinState {
   const [tx, tz] = horizontalVelocity(cfg, input);
@@ -153,6 +244,11 @@ export function stepMovement(
     if (top(o) <= walkableTop) continue;
     if (Math.min(y, state.y) >= top(o) || Math.max(y, state.y) + height <= bottom(o)) continue;
     pushOut(p, o, radius);
+  }
+  for (const prism of world.prisms ?? []) {
+    if (prism.top <= walkableTop) continue;
+    if (Math.min(y, state.y) >= prism.top || Math.max(y, state.y) + height <= prism.base) continue;
+    pushOutPrism(p, prism, radius);
   }
   const limit = world.groundHalfExtent - cfg.capsuleRadius;
   p.x = Math.min(Math.max(p.x, -limit), limit);
@@ -188,7 +284,7 @@ export function fromServer(
   v: { x: number; y: number; z: number },
   facing: number,
   cfg: MovementConfig,
-  world: WorldConfig,
+  world: CollisionWorld,
 ): KinState {
   const radius = cfg.capsuleRadius + cfg.controllerOffset;
   const floor = floorHeight(world, p.x, p.z, radius, p.y + GROUND_EPS);

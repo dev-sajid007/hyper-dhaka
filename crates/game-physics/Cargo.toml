@@ -7,10 +7,8 @@ publish.workspace = true
 
 [dependencies]
 game-protocol.workspace = true
-rapier3d.workspace = true
-
-[dev-dependencies]
 game-world.workspace = true
+rapier3d.workspace = true
 
 [lints]
 workspace = true

@@ -8,6 +8,7 @@ services:
       GAME_BIND: 0.0.0.0:8080
       GAME_TICK_HZ: ${GAME_TICK_HZ:-30}
       GAME_SNAPSHOT_HZ: ${GAME_SNAPSHOT_HZ:-20}
+      GAME_WORLD: ${GAME_WORLD:-mirpur10}
       GAME_ALLOWED_ORIGINS: ${GAME_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       RUST_LOG: ${RUST_LOG:-info}
     ports:

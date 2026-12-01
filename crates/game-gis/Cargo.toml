@@ -1,0 +1,16 @@
+[package]
+name = "game-gis"
+description = "Offline OSM importer: generates the chunked district map (render GLBs + collision prisms)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+game-protocol.workspace = true
+game-world.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

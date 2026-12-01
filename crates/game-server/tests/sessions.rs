@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use game_protocol::*;
-use game_server::{Server, ServerConfig};
+use game_server::{Server, ServerConfig, WorldChoice};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -22,7 +22,16 @@ struct TestServer {
 
 impl TestServer {
     async fn start() -> Self {
-        let config = ServerConfig { bind: "127.0.0.1:0".parse().unwrap(), ..ServerConfig::default() };
+        Self::start_with(WorldChoice::TestYard).await
+    }
+
+    async fn start_with(world: WorldChoice) -> Self {
+        let config = ServerConfig {
+            bind: "127.0.0.1:0".parse().unwrap(),
+            world,
+            assets_dir: std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"),
+            ..ServerConfig::default()
+        };
         let server = Server::bind(config).await.expect("bind");
         let addr = server.addr;
         let (stop, rx) = oneshot::channel::<()>();
@@ -315,5 +324,46 @@ async fn rejects_disallowed_origin() {
     let mut req = srv.ws_url().into_client_request().unwrap();
     req.headers_mut().insert("Origin", "http://localhost:5173".parse().unwrap());
     assert!(tokio_tungstenite::connect_async(req).await.is_ok());
+    srv.stop().await;
+}
+
+#[tokio::test]
+async fn serves_generated_map_and_collides_with_it() {
+    let srv = TestServer::start_with(WorldChoice::Map("mirpur10".into())).await;
+    let base = format!("http://{}", srv.addr);
+    let cfg: serde_json::Value =
+        serde_json::from_str(&reqwest::get(format!("{base}/api/v1/config")).await.unwrap().text().await.unwrap())
+            .unwrap();
+    assert_eq!(cfg["world"]["name"], "mirpur10");
+    let manifest_url = cfg["world"]["map"]["manifestUrl"].as_str().unwrap().to_string();
+    assert_eq!(manifest_url, "/maps/mirpur10/manifest.json");
+    assert!(cfg["world"].get("prisms").is_none(), "prisms must not be in the public config");
+
+    let manifest: MapManifest =
+        serde_json::from_str(&reqwest::get(format!("{base}{manifest_url}")).await.unwrap().text().await.unwrap())
+            .unwrap();
+    let chunk = &manifest.chunks[0];
+    let glb = reqwest::get(format!("{base}/maps/mirpur10/{}", chunk.render)).await.unwrap().bytes().await.unwrap();
+    assert_eq!(&glb[..4], b"glTF");
+    assert_eq!(game_world::sha256_hex(&glb), chunk.render_sha256);
+
+    // Nothing outside the build directory is reachable.
+    for path in [
+        "/maps/mirpur10/../source/query.overpassql",
+        "/maps/mirpur10/%2e%2e/source/query.overpassql",
+        "/maps/other/manifest.json",
+    ] {
+        let status = reqwest::get(format!("{base}{path}")).await.unwrap().status();
+        assert!(status == 404 || status == 400, "{path} -> {status}");
+    }
+
+    // A player spawned on the map sees a world snapshot.
+    let (mut ws, w) = handshake(&srv.ws_url()).await;
+    let s = snapshot_until(&mut ws, |s| s.entities.iter().any(|e| e.id == w.entity_id)).await;
+    let me = s.entities.iter().find(|e| e.id == w.entity_id).unwrap();
+    assert!(manifest
+        .spawn_points
+        .iter()
+        .any(|p| (p.x - me.position.x).abs() < 0.5 && (p.z - me.position.z).abs() < 0.5));
     srv.stop().await;
 }

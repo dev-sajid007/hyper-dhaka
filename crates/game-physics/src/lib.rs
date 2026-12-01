@@ -1,7 +1,8 @@
 //! Rapier integration. The map uses static colliders for the map and a kinematic
 //! character controller for players; dynamic bodies arrive with vehicles.
 
-use game_protocol::{MovementConfig, Vec3, WorldConfig};
+use game_protocol::{MovementConfig, Prism, Vec3, WorldConfig};
+use game_world::geometry::{ensure_ccw, triangulate, P2};
 use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
 use rapier3d::prelude::*;
 
@@ -30,6 +31,34 @@ pub struct PhysicsWorld {
     offset: f32,
 }
 
+/// Closed triangle mesh for an extruded footprint (walls plus both caps).
+/// Trimeshes are surfaces, not solids: character sweeps stop at the walls,
+/// and a single mesh per building has no internal seams to snag on.
+fn prism_collider(p: &Prism) -> Option<Collider> {
+    if !p.is_valid() {
+        return None;
+    }
+    let poly = ensure_ccw(p.footprint.iter().map(|q| [f64::from(q[0]), f64::from(q[1])]).collect::<Vec<P2>>());
+    let n = poly.len();
+    let mut vertices = Vec::with_capacity(2 * n);
+    for y in [p.base, p.top] {
+        vertices.extend(poly.iter().map(|q| point![q[0] as f32, y, q[1] as f32]));
+    }
+    let (n32, mut indices) = (n as u32, Vec::with_capacity(4 * n));
+    for i in 0..n32 {
+        let j = (i + 1) % n32;
+        // Outward-facing walls for a CCW footprint.
+        indices.push([i, n32 + j, j]);
+        indices.push([i, n32 + i, n32 + j]);
+    }
+    for t in triangulate(&poly) {
+        let [a, b, c] = t.map(|k| k as u32);
+        indices.push([n32 + a, n32 + c, n32 + b]); // top, facing +Y
+        indices.push([a, b, c]); // bottom, facing −Y
+    }
+    Some(ColliderBuilder::trimesh(vertices, indices).build())
+}
+
 impl PhysicsWorld {
     pub fn new(world: &WorldConfig, movement: &MovementConfig) -> Self {
         let bodies = RigidBodySet::new();
@@ -39,6 +68,11 @@ impl PhysicsWorld {
         for o in &world.obstacles {
             let (c, h) = (o.center, o.half_extents);
             colliders.insert(ColliderBuilder::cuboid(h.x, h.y, h.z).translation(vector![c.x, c.y, c.z]).build());
+        }
+        for p in &world.prisms {
+            if let Some(c) = prism_collider(p) {
+                colliders.insert(c);
+            }
         }
         let mut query = QueryPipeline::new();
         query.update(&colliders);
@@ -237,6 +271,33 @@ mod tests {
         let m = p.move_character(Vec3::new(0.0, 1.0, 10.0), Vec3::new(0.0, -5.0, 0.0), 1.0 / 30.0, false);
         assert!(m.position.y.abs() < 0.05, "landed at {:?}", m.position);
         assert!(m.grounded);
+    }
+
+    #[test]
+    fn prism_blocks_and_can_be_stood_on() {
+        let mut world = game_world::test_map();
+        // A 4 m tall L-shaped building and a 0.25 m island well away from the yard's obstacles.
+        world.prisms.push(Prism {
+            footprint: vec![[0.0, 20.0], [6.0, 20.0], [6.0, 22.0], [2.0, 22.0], [2.0, 26.0], [0.0, 26.0]],
+            base: 0.0,
+            top: 4.0,
+        });
+        world.prisms.push(Prism {
+            footprint: vec![[-10.0, 20.0], [-6.0, 20.0], [-6.0, 24.0], [-10.0, 24.0]],
+            base: 0.0,
+            top: 0.25,
+        });
+        let p = PhysicsWorld::new(&world, &movement());
+        // Walking east into the building's west wall (x = 0) is blocked.
+        let m = p.move_character(Vec3::new(-1.0, 0.0, 23.0), Vec3::new(3.0, 0.0, 0.0), 1.0 / 30.0, true);
+        assert!(m.position.x < -0.3, "entered building: {:?}", m.position);
+        // Walking onto the island steps up and stays grounded.
+        let m = p.move_character(Vec3::new(-5.5, 0.0, 22.0), Vec3::new(-0.6, 0.0, 0.0), 1.0 / 30.0, true);
+        assert!((m.position.y - 0.25).abs() < 0.02 && m.grounded, "did not step onto island: {:?}", m);
+        // Straddling the west wall overlaps (trimesh colliders are surfaces:
+        // sweeps keep players out, so the hollow interior is never reached).
+        assert!(p.overlaps_static(Vec3::new(0.1, 0.0, 23.0)));
+        assert!(!p.overlaps_static(Vec3::new(4.0, 0.0, 24.5)), "concave notch is open space");
     }
 
     #[test]

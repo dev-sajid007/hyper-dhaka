@@ -9,11 +9,16 @@
 
 mod codec;
 mod config;
+mod map;
 mod messages;
 mod validate;
 
 pub use codec::{decode_client, decode_server, encode_client, encode_server, DecodeError, EncodeError};
 pub use config::{MovementConfig, Obstacle, PublicConfig, WorldConfig};
+pub use map::{
+    is_safe_asset_name, ChunkCollision, ChunkEntry, MapManifest, MapOrigin, MapRef, MapSource, Prism,
+    MAP_FORMAT_VERSION,
+};
 pub use messages::*;
 pub use validate::InputError;
 
@@ -21,7 +26,9 @@ pub use validate::InputError;
 ///
 /// v2 (M02): `input.yaw` is the camera yaw; entity `rotation` is the
 /// character's facing, which the server turns towards the movement direction.
-pub const PROTOCOL_VERSION: u16 = 2;
+/// v3 (M03): worlds may reference a streamed chunk map (`WorldConfig.map`)
+/// whose prism colliders take part in movement.
+pub const PROTOCOL_VERSION: u16 = 3;
 
 /// Maximum accepted size of a single client→server message, in bytes.
 pub const MAX_CLIENT_MESSAGE_BYTES: usize = 4096;
